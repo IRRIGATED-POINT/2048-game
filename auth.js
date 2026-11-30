@@ -21,6 +21,7 @@
     const switchLabel = document.getElementById("account-switch-label");
     const switchButton = document.getElementById("account-switch-button");
     const announcement = document.getElementById("account-announcement");
+    const progress = globalThis.SumshiftProgress;
 
     const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{2,23}$/;
     const canUseServer = location.protocol === "http:" || location.protocol === "https:";
@@ -76,7 +77,12 @@
     }
 
     async function request(path, payload) {
-        const options = { credentials: "same-origin", cache: "no-store", redirect: "error" };
+        const options = {
+            credentials: "same-origin",
+            cache: "no-store",
+            redirect: "error",
+            signal: globalThis.AbortSignal?.timeout?.(5000),
+        };
         if (payload !== undefined) {
             options.method = "POST";
             options.headers = { "Content-Type": "application/json" };
@@ -106,6 +112,7 @@
         } catch {
             readiness = "unavailable";
         }
+        void progress.setAccount(user?.username ?? null);
         render();
         if (dialog.open) {
             focusDialog();
@@ -117,12 +124,16 @@
         showError();
         render();
         try {
+            if (path === "/api/logout") {
+                await progress.flush();
+            }
             const result = await request(path, payload);
             if (result.error) {
                 showError(result.error);
                 return;
             }
             user = result.user;
+            void progress.setAccount(user?.username ?? null);
             form.reset();
             announcement.textContent = user ? "Signed in as " + user.username + "." : "Signed out.";
             if (dialog.open) {
@@ -193,6 +204,7 @@
     if (canUseServer) {
         restoreSession();
     } else {
+        void progress.setAccount(null);
         render();
     }
 })();

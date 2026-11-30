@@ -2,7 +2,7 @@
     "use strict";
 
     const engine = globalThis.SumshiftEngine;
-    const storageKey = "sumshift.v1";
+    const progress = globalThis.SumshiftProgress;
     const scoreFormat = new Intl.NumberFormat();
     const directions = new Map([
         ["arrowup", "up"], ["w", "up"],
@@ -30,19 +30,13 @@
     const playAgain = document.getElementById("play-again");
     const announcement = document.getElementById("announcement");
 
-    function loadSave() {
-        try {
-            const saved = JSON.parse(localStorage.getItem(storageKey));
-            return saved && typeof saved === "object" ? saved : {};
-        } catch {
-            return {};
-        }
+    function normalizeProgress(saved) {
+        const round = engine.isValidState(saved?.round) ? saved.round : engine.createGame();
+        const savedBest = Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
+        return { round, best: Math.max(savedBest, round.score) };
     }
 
-    const saved = loadSave();
-    let state = engine.isValidState(saved.round) ? saved.round : engine.createGame();
-    let best = Number.isSafeInteger(saved.best) && saved.best >= 0 ? saved.best : 0;
-    best = Math.max(best, state.score);
+    let { round: state, best } = normalizeProgress(progress.loadGuest());
 
     const tiles = state.board.map(() => {
         const cell = document.createElement("div");
@@ -55,12 +49,37 @@
     let gesture = null;
     let activeMotion = null;
     let bufferedDirection = null;
+    let loadingProgress = true;
 
-    function save() {
-        try {
-            localStorage.setItem(storageKey, JSON.stringify({ round: state, best }));
-        } catch {
-            // The game can still run when the browser blocks local storage.
+    function stopInput() {
+        cancelMotion();
+        if (gesture && board.hasPointerCapture(gesture.id)) {
+            board.releasePointerCapture(gesture.id);
+        }
+        gesture = null;
+    }
+
+    function restore(saved) {
+        stopInput();
+        ({ round: state, best } = normalizeProgress(saved));
+        announcement.textContent = "";
+        render();
+        return { round: state, best };
+    }
+
+    function setLoading(loading) {
+        loadingProgress = loading;
+        if (loadingProgress) {
+            stopInput();
+        }
+        board.setAttribute("aria-busy", String(loadingProgress));
+        render();
+    }
+
+    function raiseBest(value) {
+        if (Number.isSafeInteger(value) && value > best) {
+            best = value;
+            bestScore.textContent = scoreFormat.format(best);
         }
     }
 
@@ -84,7 +103,9 @@
 
         score.textContent = scoreFormat.format(state.score);
         bestScore.textContent = scoreFormat.format(best);
-        undo.disabled = state.rewindUsed || state.previous === null;
+        const canUndo = !state.rewindUsed && state.previous !== null;
+        undo.disabled = loadingProgress || !canUndo;
+        newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
 
         const status = engine.getStatus(state);
         const won = status === "won";
@@ -95,9 +116,9 @@
             endTitle.textContent = won ? "You reached 2048" : "No moves left";
             endMessage.textContent = won
                 ? "Keep merging to see how far you can go."
-                : undo.disabled
-                    ? "Start another round to try again."
-                    : "Undo your last move or start another round.";
+                : canUndo
+                    ? "Undo your last move or start another round."
+                    : "Start another round to try again.";
             if (focusEnd) {
                 (won ? continueButton : playAgain).focus({ preventScroll: true });
             }
@@ -107,7 +128,7 @@
     function setState(next) {
         state = next;
         best = Math.max(best, state.score);
-        save();
+        progress.save({ round: state, best });
     }
 
     function update(next, options) {
@@ -235,7 +256,7 @@
     }
 
     function move(direction) {
-        if (isDialogOpen() || engine.getStatus(state) !== "playing") {
+        if (loadingProgress || isDialogOpen() || engine.getStatus(state) !== "playing") {
             return;
         }
         if (activeMotion) {
@@ -257,6 +278,9 @@
     }
 
     function startNewGame() {
+        if (loadingProgress) {
+            return;
+        }
         update(engine.createGame());
         announce("New game started. " + describeScore());
         focusBoard();
@@ -266,6 +290,9 @@
     playAgain.addEventListener("click", startNewGame);
 
     undo.addEventListener("click", () => {
+        if (loadingProgress) {
+            return;
+        }
         const next = engine.rewind(state);
         if (next !== state) {
             update(next);
@@ -275,6 +302,9 @@
     });
 
     continueButton.addEventListener("click", () => {
+        if (loadingProgress) {
+            return;
+        }
         const next = engine.continueGame(state);
         if (next !== state) {
             update(next, { focusEnd: true });
@@ -292,7 +322,7 @@
     helpClose.addEventListener("click", () => helpDialog.close());
 
     document.addEventListener("keydown", (event) => {
-        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isDialogOpen()) {
+        if (loadingProgress || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isDialogOpen()) {
             return;
         }
         const direction = directions.get(event.key.toLowerCase());
@@ -303,7 +333,7 @@
     });
 
     board.addEventListener("pointerdown", (event) => {
-        if (!event.isPrimary || event.button !== 0 || engine.getStatus(state) !== "playing") {
+        if (loadingProgress || !event.isPrimary || event.button !== 0 || engine.getStatus(state) !== "playing") {
             return;
         }
         gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -349,6 +379,5 @@
         }
     });
 
-    render();
-    save();
+    progress.attach({ restore, setLoading, raiseBest });
 })();

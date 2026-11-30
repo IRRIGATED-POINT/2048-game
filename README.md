@@ -12,4 +12,6 @@ python server.py
 
 Open [Sumshift on localhost](http://127.0.0.1:8000/). Select **Sign in**, then **Create an account** to choose a username and password. You can sign out from the account menu and sign back in with the same credentials.
 
-Accounts and sessions are stored in `instance/sumshift.sqlite3`. Use `--port` to choose another local port or `--db` to choose a database file. For guest play, you can also open `index.html` directly.
+Accounts, sessions, and saved games are stored in `instance/sumshift.sqlite3`. Sign in to resume your board, score, best score, and available undo from another browser using the same server. Each account has its own save. Guest progress is saved in the current browser.
+
+Use `--port` to choose another local port or `--db` to choose a database file. For guest play, you can also open `index.html` directly.

@@ -27,6 +27,7 @@ AUTH_ATTEMPT_LIMIT = 20
 AUTH_ATTEMPT_WINDOW = 60
 USERNAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,23}")
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+MAX_SAFE_INTEGER = 2**53 - 1
 STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
@@ -34,6 +35,7 @@ STATIC_FILES = {
     "/game-engine.js": ("game-engine.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/auth.js": ("auth.js", "text/javascript"),
+    "/progress.js": ("progress.js", "text/javascript"),
 }
 
 
@@ -52,6 +54,65 @@ def password_digest(password, salt):
 
 def token_digest(token):
     return hashlib.sha256(token.encode("ascii")).digest()
+
+
+def is_game_count(value):
+    return type(value) is int and 0 <= value <= MAX_SAFE_INTEGER
+
+
+def is_game_tile(value):
+    return is_game_count(value) and (value == 0 or (value >= 2 and (value & (value - 1)) == 0))
+
+
+def game_snapshot(value):
+    if not isinstance(value, dict):
+        return None
+    board = value.get("board")
+    score = value.get("score")
+    moves = value.get("moves")
+    acknowledged = value.get("goalAcknowledged")
+    if not (
+        isinstance(board, list)
+        and len(board) == 16
+        and all(is_game_tile(tile) for tile in board)
+        and is_game_count(score)
+        and is_game_count(moves)
+        and isinstance(acknowledged, bool)
+        and (not acknowledged or max(board) >= 2048)
+    ):
+        return None
+    return {"board": board, "score": score, "moves": moves, "goalAcknowledged": acknowledged}
+
+
+def game_progress(value):
+    if not isinstance(value, dict):
+        return None
+    round_state = value.get("round")
+    snapshot = game_snapshot(round_state)
+    best = value.get("best")
+    if snapshot is None or not is_game_count(best) or best < snapshot["score"]:
+        return None
+    rewind_used = round_state.get("rewindUsed")
+    if not isinstance(rewind_used, bool) or not {"lastSpawn", "previous"} <= round_state.keys():
+        return None
+    last_spawn = round_state["lastSpawn"]
+    if last_spawn is not None and not (
+        is_game_count(last_spawn) and last_spawn < 16 and snapshot["board"][last_spawn] in (2, 4)
+    ):
+        return None
+    previous = None
+    if round_state["previous"] is not None:
+        previous = game_snapshot(round_state["previous"])
+        if (
+            rewind_used or previous is None
+            or previous["moves"] != snapshot["moves"] - 1
+            or previous["score"] > snapshot["score"]
+        ):
+            return None
+    return {
+        "round": {**snapshot, "rewindUsed": rewind_used, "previous": previous, "lastSpawn": last_spawn},
+        "best": best,
+    }
 
 
 class AccountStore:
@@ -76,6 +137,12 @@ class AccountStore:
                     expires_at INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+                CREATE TABLE IF NOT EXISTS account_progress (
+                    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    revision INTEGER NOT NULL,
+                    round_json TEXT NOT NULL,
+                    best INTEGER NOT NULL
+                );
                 """
             )
 
@@ -84,19 +151,81 @@ class AccountStore:
         db.execute("PRAGMA foreign_keys = ON")
         return db
 
+    def session_account(self, db, session):
+        if session is None:
+            return None
+        return db.execute(
+            """
+            SELECT users.id, users.username
+            FROM sessions JOIN users ON sessions.user_id = users.id
+            WHERE sessions.token_digest = ? AND sessions.expires_at > ?
+            """,
+            (session, int(time.time())),
+        ).fetchone()
+
     def session_user(self, session):
         if session is None:
             return None
         with closing(self.connect()) as db:
-            user = db.execute(
+            user = self.session_account(db, session)
+        return {"username": user[1]} if user else None
+
+    def progress_record(self, db, user_id, username):
+        saved = db.execute(
+            "SELECT revision, round_json, best FROM account_progress WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        return {
+            "username": username,
+            "revision": saved[0] if saved else 0,
+            "progress": {"round": json.loads(saved[1]), "best": saved[2]} if saved else None,
+        }
+
+    def read_progress(self, session):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN")
+            user = self.session_account(db, session)
+            if user is None:
+                raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
+            return self.progress_record(db, *user)
+
+    def save_progress(self, session, data):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            user = self.session_account(db, session)
+            if user is None or data.get("username") != user[1]:
+                raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
+            revision = data.get("revision")
+            progress = game_progress(data.get("progress"))
+            if not is_game_count(revision) or progress is None:
+                raise RequestError(HTTPStatus.BAD_REQUEST, "Invalid game progress.")
+
+            current = self.progress_record(db, *user)
+            saved_progress = current["progress"]
+            current_revision = current["revision"]
+            user_id, username = user
+            next_revision = current_revision + 1
+            if revision != current_revision:
+                if saved_progress is not None and progress["best"] > saved_progress["best"]:
+                    db.execute(
+                        "UPDATE account_progress SET best = ?, revision = ? WHERE user_id = ?",
+                        (progress["best"], next_revision, user_id),
+                    )
+                    saved_progress["best"] = progress["best"]
+                    current["revision"] = next_revision
+                return HTTPStatus.CONFLICT, current
+
+            if saved_progress is not None:
+                progress["best"] = max(progress["best"], saved_progress["best"])
+            db.execute(
                 """
-                SELECT users.username
-                FROM sessions JOIN users ON sessions.user_id = users.id
-                WHERE sessions.token_digest = ? AND sessions.expires_at > ?
+                INSERT INTO account_progress (user_id, revision, round_json, best)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    revision = excluded.revision, round_json = excluded.round_json, best = excluded.best
                 """,
-                (session, int(time.time())),
-            ).fetchone()
-        return {"username": user[0]} if user else None
+                (user_id, next_revision, json.dumps(progress["round"]), progress["best"]),
+            )
+            return HTTPStatus.OK, {"username": username, "revision": next_revision, "progress": progress}
 
     def new_session(self, db, user_id, previous_session):
         now = int(time.time())
@@ -194,6 +323,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
                 self.handle_post(route)
             elif route == "/api/session":
                 self.send_json(HTTPStatus.OK, {"user": self.server.accounts.session_user(self.session())})
+            elif route == "/api/progress":
+                self.send_json(HTTPStatus.OK, self.server.accounts.read_progress(self.session()))
             elif route in STATIC_FILES:
                 filename, content_type = STATIC_FILES[route]
                 body = (ROOT / filename).read_bytes()
@@ -221,6 +352,10 @@ class SumshiftHandler(BaseHTTPRequestHandler):
             raise RequestError(HTTPStatus.FORBIDDEN, "This request must come from the Sumshift page.")
 
     def handle_post(self, route):
+        if route == "/api/progress":
+            status, progress = self.server.accounts.save_progress(self.session(), self.read_json())
+            self.send_json(status, progress)
+            return
         if route not in {"/api/register", "/api/login", "/api/logout"}:
             raise RequestError(HTTPStatus.NOT_FOUND, "Page not found.")
         data = self.read_json()

@@ -225,6 +225,13 @@ h1 span {
   margin-top: .65rem;
 }
 
+.progress-status {
+  margin-top: .65rem;
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.4;
+}
+
 .button {
   min-height: 2.9rem;
   border: 1px solid transparent;
