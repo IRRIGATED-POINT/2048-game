@@ -248,6 +248,8 @@ h1 span {
 }
 
 .board {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
   gap: clamp(.33rem, 1vw, .67rem);
@@ -314,13 +316,49 @@ h1 span {
   font-size: clamp(.8rem, 5.8cqi, 2.1rem);
 }
 
-.tile--spawned {
-  animation: spawn .18s ease-out;
+.board--sliding > .tile {
+  border-color: #395043;
+  background: #2b3e32;
+  color: transparent;
+  box-shadow: none;
+  animation: none;
 }
 
-@keyframes spawn {
-  from { transform: scale(.7); opacity: .35; }
-  to { transform: scale(1); opacity: 1; }
+.tile-motion {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tile--moving {
+  position: absolute;
+}
+
+.tile--in-transit {
+  z-index: 1;
+  will-change: transform;
+}
+
+.tile--merged {
+  z-index: 1;
+  animation: tile-merge .17s ease-out;
+}
+
+.tile--spawned {
+  animation: tile-spawn .16s ease-out;
+}
+
+@keyframes tile-merge {
+  0% { transform: scale(.98); }
+  40% { transform: scale(1.09); }
+  100% { transform: scale(1); }
+}
+
+@keyframes tile-spawn {
+  0% { transform: scale(.83); opacity: .4; }
+  65% { transform: scale(1.02); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 .controls-hint {

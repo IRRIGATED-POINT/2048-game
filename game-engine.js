@@ -41,29 +41,39 @@
 
   function slide(board, position) {
     const result = Array(CELL_COUNT).fill(0);
+    const movements = [];
+    const mergedIndices = [];
     let points = 0;
 
     for (let line = 0; line < SIZE; line += 1) {
-      const values = [];
+      const tiles = [];
       for (let offset = 0; offset < SIZE; offset += 1) {
-        const value = board[position(line, offset)];
-        if (value !== 0) values.push(value);
+        const from = position(line, offset);
+        const value = board[from];
+        if (value !== 0) tiles.push({ from, value });
       }
 
       let writeOffset = 0;
-      for (let index = 0; index < values.length; index += 1) {
-        let value = values[index];
-        if (value === values[index + 1]) {
+      for (let index = 0; index < tiles.length; index += 1) {
+        const tile = tiles[index];
+        const following = tiles[index + 1];
+        const to = position(line, writeOffset);
+        movements.push({ from: tile.from, to, value: tile.value });
+
+        let value = tile.value;
+        if (value === following?.value) {
+          movements.push({ from: following.from, to, value: following.value });
+          mergedIndices.push(to);
           value *= 2;
           points += value;
           index += 1;
         }
-        result[position(line, writeOffset)] = value;
+        result[to] = value;
         writeOffset += 1;
       }
     }
 
-    return { board: result, points };
+    return { board: result, points, movements, mergedIndices };
   }
 
   function getStatus({ board, goalAcknowledged }) {
@@ -83,12 +93,16 @@
     return 'lost';
   }
 
-  function move(state, direction, random = Math.random) {
+  function moveWithEffects(state, direction, random = Math.random) {
     const position = positions.get(direction);
-    if (!position || getStatus(state) !== 'playing') return state;
+    if (!position || getStatus(state) !== 'playing') {
+      return { state, movements: [], mergedIndices: [] };
+    }
 
-    const { board, points } = slide(state.board, position);
-    if (board.every((value, index) => value === state.board[index])) return state;
+    const { board, points, movements, mergedIndices } = slide(state.board, position);
+    if (board.every((value, index) => value === state.board[index])) {
+      return { state, movements: [], mergedIndices: [] };
+    }
 
     const lastSpawn = spawnTile(board, random);
     const previous = state.rewindUsed ? null : {
@@ -98,7 +112,7 @@
       goalAcknowledged: state.goalAcknowledged,
     };
 
-    return {
+    const nextState = {
       board,
       score: state.score + points,
       moves: state.moves + 1,
@@ -107,6 +121,11 @@
       goalAcknowledged: state.goalAcknowledged,
       lastSpawn,
     };
+    return { state: nextState, movements, mergedIndices };
+  }
+
+  function move(state, direction, random = Math.random) {
+    return moveWithEffects(state, direction, random).state;
   }
 
   function rewind(state) {
@@ -169,6 +188,7 @@
   globalThis.SumshiftEngine = Object.freeze({
     createGame,
     move,
+    moveWithEffects,
     rewind,
     continueGame,
     getStatus,

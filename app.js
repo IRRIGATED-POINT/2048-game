@@ -11,6 +11,9 @@
         ["arrowright", "right"], ["d", "right"],
     ]);
     const swipeThreshold = 24;
+    const slideDuration = 130;
+    const settleDuration = 60;
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     const board = document.getElementById("board");
     const score = document.getElementById("score");
@@ -50,6 +53,8 @@
     board.replaceChildren(...tiles);
 
     let gesture = null;
+    let activeMotion = null;
+    let bufferedDirection = null;
 
     function save() {
         try {
@@ -59,12 +64,13 @@
         }
     }
 
-    function render({ animateSpawn = false, focusEnd = false } = {}) {
+    function render({ animateSpawn = false, mergedIndices = [], focusEnd = false } = {}) {
         state.board.forEach((value, index) => {
             const tile = tiles[index];
             tile.dataset.value = value;
             tile.textContent = value || "";
             tile.classList.toggle("tile--spawned", animateSpawn && index === state.lastSpawn);
+            tile.classList.toggle("tile--merged", mergedIndices.includes(index));
             if (value) {
                 const row = Math.floor(index / 4) + 1;
                 const column = (index % 4) + 1;
@@ -98,11 +104,16 @@
         }
     }
 
-    function update(next, options) {
+    function setState(next) {
         state = next;
         best = Math.max(best, state.score);
-        render(options);
         save();
+    }
+
+    function update(next, options) {
+        cancelMotion();
+        setState(next);
+        render(options);
     }
 
     function announce(message) {
@@ -117,17 +128,127 @@
         board.focus({ preventScroll: true });
     }
 
+    function showMove(mergedIndices, animate) {
+        render({
+            animateSpawn: animate,
+            mergedIndices: animate ? mergedIndices : [],
+            focusEnd: !document.hidden && !helpDialog.open,
+        });
+        if (engine.getStatus(state) === "playing") {
+            announce("Move " + state.moves + ". " + describeScore());
+        }
+    }
+
+    function removeSlide(motion) {
+        if (motion.layer) {
+            motion.layer.remove();
+            motion.layer = null;
+            board.classList.remove("board--sliding");
+            motion.animations.forEach(animation => animation.cancel());
+        }
+    }
+
+    function cancelMotion() {
+        bufferedDirection = null;
+        if (activeMotion) {
+            const motion = activeMotion;
+            activeMotion = null;
+            clearTimeout(motion.settleTimer);
+            removeSlide(motion);
+        }
+    }
+
+    function finishWithoutMotion() {
+        if (activeMotion) {
+            const sliding = activeMotion.layer !== null;
+            cancelMotion();
+            if (sliding) {
+                showMove([], false);
+            }
+        }
+    }
+
+    function settleSlide(motion) {
+        if (activeMotion !== motion) {
+            return;
+        }
+        removeSlide(motion);
+        showMove(motion.mergedIndices, !motionPreference.matches && !document.hidden);
+        motion.settleTimer = setTimeout(() => {
+            if (activeMotion !== motion) {
+                return;
+            }
+            activeMotion = null;
+            const direction = bufferedDirection;
+            bufferedDirection = null;
+            if (direction) {
+                move(direction);
+            }
+        }, settleDuration);
+    }
+
+    function startSlide({ movements, mergedIndices }) {
+        // Grid offsets stay fixed while a previous tile is still scaling into place.
+        const cells = tiles.map(tile => ({
+            left: tile.offsetLeft,
+            top: tile.offsetTop,
+            width: tile.offsetWidth,
+            height: tile.offsetHeight,
+        }));
+        const layer = document.createElement("div");
+        layer.className = "tile-motion";
+        layer.setAttribute("aria-hidden", "true");
+
+        const pieces = movements.map(({ from, to, value }) => {
+            const origin = cells[from];
+            const target = cells[to];
+            const tile = document.createElement("div");
+            const moving = from !== to;
+            tile.className = moving ? "tile tile--moving tile--in-transit" : "tile tile--moving";
+            tile.dataset.value = value;
+            tile.textContent = value;
+            Object.assign(tile.style, {
+                left: origin.left + "px",
+                top: origin.top + "px",
+                width: origin.width + "px",
+                height: origin.height + "px",
+            });
+            layer.append(tile);
+            return { tile, moving, x: target.left - origin.left, y: target.top - origin.top };
+        });
+
+        board.append(layer);
+        board.classList.add("board--sliding");
+        const animations = pieces.filter(piece => piece.moving).map(({ tile, x, y }) =>
+            tile.animate(
+                [{ transform: "translate(0, 0)" }, { transform: "translate(" + x + "px, " + y + "px)" }],
+                { duration: slideDuration, easing: "cubic-bezier(.2, .75, .3, 1)", fill: "forwards" }
+            )
+        );
+        const motion = { layer, animations, mergedIndices, settleTimer: null };
+        activeMotion = motion;
+        Promise.allSettled(animations.map(animation => animation.finished)).then(() => settleSlide(motion));
+    }
+
     function move(direction) {
-        if (engine.getStatus(state) !== "playing") {
+        if (helpDialog.open || engine.getStatus(state) !== "playing") {
+            return;
+        }
+        if (activeMotion) {
+            bufferedDirection = direction;
             return;
         }
 
-        const next = engine.move(state, direction);
-        if (next !== state) {
-            update(next, { animateSpawn: true, focusEnd: true });
-            if (engine.getStatus(state) === "playing") {
-                announce("Move " + state.moves + ". " + describeScore());
-            }
+        const effects = engine.moveWithEffects(state, direction);
+        if (effects.state === state) {
+            return;
+        }
+        setState(effects.state);
+        const animate = !motionPreference.matches && !document.hidden;
+        if (animate && typeof board.animate === "function") {
+            startSlide(effects);
+        } else {
+            showMove(effects.mergedIndices, animate);
         }
     }
 
@@ -160,7 +281,10 @@
         }
     });
 
-    help.addEventListener("click", () => helpDialog.showModal());
+    help.addEventListener("click", () => {
+        bufferedDirection = null;
+        helpDialog.showModal();
+    });
     helpClose.addEventListener("click", () => helpDialog.close());
 
     document.addEventListener("keydown", (event) => {
@@ -207,7 +331,18 @@
     board.addEventListener("pointercancel", cancelGesture);
     board.addEventListener("lostpointercapture", cancelGesture);
     board.addEventListener("animationend", (event) => {
-        event.target.classList.remove("tile--spawned");
+        event.target.classList.remove("tile--spawned", "tile--merged");
+    });
+    window.addEventListener("resize", finishWithoutMotion);
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            finishWithoutMotion();
+        }
+    });
+    motionPreference.addEventListener?.("change", () => {
+        if (motionPreference.matches) {
+            finishWithoutMotion();
+        }
     });
 
     render();
