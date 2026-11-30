@@ -314,7 +314,7 @@ h1 span {
   grid-column: 1 / -1;
 }
 
-.strategy-assist-controls select, .settings-language {
+.strategy-assist-controls select, .settings-select {
   min-width: 0;
   appearance: none;
   padding: .55rem 1.55rem .55rem .6rem;
@@ -328,7 +328,7 @@ h1 span {
   font: inherit;
 }
 
-.strategy-assist-controls select:focus-visible, .settings-language:focus-visible {
+.strategy-assist-controls select:focus-visible, .settings-select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -344,15 +344,59 @@ h1 span {
   overflow-wrap: anywhere;
 }
 
-.settings-language {
+.settings-select {
   width: 100%;
   min-height: 2.85rem;
+}
+
+.settings-field + .settings-field {
+  margin-top: 1rem;
 }
 
 #settings-dialog label {
   display: block;
   margin-bottom: .45rem;
   font-weight: 650;
+}
+
+.custom-keys {
+  margin-top: .75rem;
+}
+
+.custom-keys p {
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.45;
+}
+
+.custom-key-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45rem 1rem;
+  margin-top: .6rem;
+}
+
+.custom-key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+}
+
+.custom-key-row .custom-key-button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: .4rem;
+}
+
+.custom-key-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.custom-keys .custom-key-status:not(:empty) {
+  margin-top: .55rem;
+  color: var(--accent);
 }
 
 #assist-preview-button[aria-expanded="true"]:not(:disabled) {
@@ -568,6 +612,7 @@ h1 span {
   margin-top: .95rem;
   color: var(--muted);
   font-size: .92rem;
+  text-align: center;
 }
 
 .keycaps {
@@ -587,6 +632,26 @@ kbd {
   font: inherit;
   line-height: 1;
 }
+
+.keycaps[data-preset="custom"] kbd {
+  width: auto;
+  min-width: 2.6rem;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .25rem;
+  padding-inline: .25rem;
+}
+
+.keycaps[data-preset="custom"] kbd::before {
+  color: var(--muted);
+  font-size: .72rem;
+}
+
+.keycaps[data-preset="custom"] kbd:nth-child(1)::before { content: "↑"; }
+.keycaps[data-preset="custom"] kbd:nth-child(2)::before { content: "←"; }
+.keycaps[data-preset="custom"] kbd:nth-child(3)::before { content: "↓"; }
+.keycaps[data-preset="custom"] kbd:nth-child(4)::before { content: "→"; }
 
 .end-state {
   position: absolute;
@@ -953,8 +1018,12 @@ dialog::backdrop {
 }
 
 @media (max-width: 370px) {
-  .keycaps {
+  .keycaps:not([data-preset="custom"]) {
     display: none;
+  }
+
+  .custom-key-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

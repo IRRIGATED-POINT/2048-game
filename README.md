@@ -14,6 +14,8 @@ Open [Sumshift on localhost](http://127.0.0.1:8000/). Select **Sign in**, then *
 
 Open **Settings** to select English, Simplified Chinese, Spanish, French, or Japanese. The browser remembers your choice for the game and strategy guide.
 
+Under **Movement keys** in **Settings**, choose arrow keys, WASD, both, or **Custom**. To set a custom key, select the key beside a direction and press the new key. The browser remembers your controls, and you can still swipe to move.
+
 Accounts, sessions, and saved games are stored in `instance/sumshift.sqlite3`. Sign in to resume your board, score, best score, and available undo from another browser using the same server. Each account has its own save. Guest progress is saved in the current browser.
 
 Select **Leaderboard** to see the highest saved account scores on the server. Players with the same best score share a rank.

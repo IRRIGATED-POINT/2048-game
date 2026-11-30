@@ -107,10 +107,11 @@
         </div>
       </div>
       <div id="controls-hint" class="controls-hint">
-        <span class="keycaps" aria-hidden="true">
+        <span class="keycaps" id="move-keycaps" aria-hidden="true">
           <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd>
         </span>
-        <span class="input-hint" data-i18n="game.controlsHint">Use arrow keys or swipe to move</span>
+        <span class="input-hint" id="move-input-hint">Use arrow keys, WASD, or swipe to move</span>
+        <span class="sr-only" id="move-key-description"></span>
       </div>
     </section>
     <p id="announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
@@ -121,7 +122,7 @@
     <div class="dialog-card">
       <h2 id="help-title" data-i18n="help.title">How to play</h2>
       <ol class="help-steps">
-        <li data-i18n="help.slide">Use the arrow keys, WASD, or a swipe to slide all the tiles in one direction.</li>
+        <li data-i18n="help.slide">Use your movement keys or swipe to slide all the tiles in one direction. You can change your keys in Settings.</li>
         <li data-i18n="help.merge">When two tiles with the same number touch, they merge. Their new value is added to your score.</li>
         <li data-i18n="help.goal">Reach 2048 before you run out of moves. You can undo one move each round.</li>
       </ol>
@@ -136,14 +137,47 @@
         <button class="dialog-close" id="settings-close" type="button" aria-label="Close settings"
                 data-i18n-aria-label="settings.close">×</button>
       </div>
-      <label for="settings-language" data-i18n="settings.language">Language</label>
-      <select class="settings-language" id="settings-language" autofocus>
-        <option value="en" lang="en">English</option>
-        <option value="zh-CN" lang="zh-CN">简体中文</option>
-        <option value="es" lang="es">Español</option>
-        <option value="fr" lang="fr">Français</option>
-        <option value="ja" lang="ja">日本語</option>
-      </select>
+      <div class="settings-field">
+        <label for="settings-language" data-i18n="settings.language">Language</label>
+        <select class="settings-select" id="settings-language" autofocus>
+          <option value="en" lang="en">English</option>
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="es" lang="es">Español</option>
+          <option value="fr" lang="fr">Français</option>
+          <option value="ja" lang="ja">日本語</option>
+        </select>
+      </div>
+      <div class="settings-field">
+        <label for="controls-preset" data-i18n="settings.controls">Movement keys</label>
+        <select class="settings-select" id="controls-preset" disabled>
+          <option value="both" data-i18n="settings.controlBoth">Arrow keys and WASD</option>
+          <option value="arrows" data-i18n="settings.controlArrows">Arrow keys</option>
+          <option value="wasd">WASD</option>
+          <option value="custom" data-i18n="settings.controlCustom">Custom</option>
+        </select>
+        <div id="custom-keys" class="custom-keys" hidden>
+          <p data-i18n="settings.customHelp">Select a direction, then press the key you want to use.</p>
+          <div class="custom-key-grid">
+            <div class="custom-key-row">
+              <span data-i18n="settings.keyUp">Up</span>
+              <button class="custom-key-button button button-secondary" id="key-up" type="button" aria-pressed="false">↑</button>
+            </div>
+            <div class="custom-key-row">
+              <span data-i18n="settings.keyDown">Down</span>
+              <button class="custom-key-button button button-secondary" id="key-down" type="button" aria-pressed="false">↓</button>
+            </div>
+            <div class="custom-key-row">
+              <span data-i18n="settings.keyLeft">Left</span>
+              <button class="custom-key-button button button-secondary" id="key-left" type="button" aria-pressed="false">←</button>
+            </div>
+            <div class="custom-key-row">
+              <span data-i18n="settings.keyRight">Right</span>
+              <button class="custom-key-button button button-secondary" id="key-right" type="button" aria-pressed="false">→</button>
+            </div>
+          </div>
+          <p id="controls-status" class="custom-key-status" role="status"></p>
+        </div>
+      </div>
     </div>
   </dialog>
 

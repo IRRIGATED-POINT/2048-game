@@ -8,12 +8,26 @@
     const formatNumber = value => globalThis.SumshiftI18n?.number(value) ?? scoreFormat.format(value);
     const t = (message, values = {}) => globalThis.SumshiftI18n?.t(message, values) ??
         message.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
-    const directions = new Map([
-        ["arrowup", "up"], ["w", "up"],
-        ["arrowdown", "down"], ["s", "down"],
-        ["arrowleft", "left"], ["a", "left"],
-        ["arrowright", "right"], ["d", "right"],
+    const keyboardPresets = {
+        arrows: { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" },
+        wasd: { up: "w", down: "s", left: "a", right: "d" },
+    };
+    const controlDirections = Object.keys(keyboardPresets.arrows);
+    const arrowLabels = new Map([
+        ["ArrowUp", { symbol: "↑", message: "Up arrow" }],
+        ["ArrowDown", { symbol: "↓", message: "Down arrow" }],
+        ["ArrowLeft", { symbol: "←", message: "Left arrow" }],
+        ["ArrowRight", { symbol: "→", message: "Right arrow" }],
     ]);
+    const controlHints = {
+        both: "Use arrow keys, WASD, or swipe to move",
+        arrows: "Use arrow keys or swipe to move",
+        wasd: "Use WASD or swipe to move",
+        custom: "Use custom keys or swipe to move",
+    };
+    const controlsStorageKey = "sumshift.controls.v1";
+    const printableKey = /^[\p{L}\p{N}\p{P}\p{S}]$/u;
+    const modifierKeys = new Set(["Alt", "AltGraph", "CapsLock", "Control", "Meta", "Shift"]);
     const swipeThreshold = 24;
     const slideDuration = 130;
     const settleDuration = 60;
@@ -32,6 +46,16 @@
     const assistPreviewResult = document.getElementById("assist-preview-result");
     const assistPreviewBoard = document.getElementById("assist-preview-board");
     const assistPreviewNote = document.getElementById("assist-preview-note");
+    const settingsDialog = document.getElementById("settings-dialog");
+    const controlsPreset = document.getElementById("controls-preset");
+    const customKeys = document.getElementById("custom-keys");
+    const controlsStatus = document.getElementById("controls-status");
+    const rebindButtons = Object.fromEntries(controlDirections.map(direction =>
+        [direction, document.getElementById("key-" + direction)]));
+    const moveKeycaps = document.getElementById("move-keycaps");
+    const moveHint = document.getElementById("move-input-hint");
+    const moveKeyDescription = document.getElementById("move-key-description");
+    const moveKeys = moveKeycaps.querySelectorAll("kbd");
     const help = document.getElementById("help");
     const helpDialog = document.getElementById("help-dialog");
     const helpClose = document.getElementById("help-close");
@@ -41,6 +65,103 @@
     const continueButton = document.getElementById("continue-game");
     const playAgain = document.getElementById("play-again");
     const announcement = document.getElementById("announcement");
+
+    let controls = loadControls();
+    let capturingDirection = null;
+    let controlStatus = null;
+
+    function normalizeKey(key) {
+        if (arrowLabels.has(key)) {
+            return key;
+        }
+        if (typeof key !== "string" || !printableKey.test(key)) {
+            return null;
+        }
+        const lower = key.toLowerCase();
+        return printableKey.test(lower) ? lower : key;
+    }
+
+    function loadControls() {
+        const defaults = { preset: "both", custom: keyboardPresets.arrows };
+        try {
+            const saved = JSON.parse(localStorage.getItem(controlsStorageKey));
+            if (typeof saved?.preset !== "string" || !Object.hasOwn(controlHints, saved.preset)) {
+                return defaults;
+            }
+            const custom = Object.fromEntries(controlDirections.map(direction =>
+                [direction, normalizeKey(saved.custom?.[direction])]));
+            const keys = Object.values(custom);
+            if (keys.includes(null) || new Set(keys).size !== controlDirections.length) {
+                return defaults;
+            }
+            return { preset: saved.preset, custom };
+        } catch {
+            return defaults;
+        }
+    }
+
+    function saveControls() {
+        try {
+            localStorage.setItem(controlsStorageKey, JSON.stringify(controls));
+        } catch {
+            // The selected keys still apply until the page closes.
+        }
+    }
+
+    function activeKeys() {
+        if (controls.preset === "custom") {
+            return controls.custom;
+        }
+        return controls.preset === "wasd" ? keyboardPresets.wasd : keyboardPresets.arrows;
+    }
+
+    function displayKey(key) {
+        return arrowLabels.get(key)?.symbol ?? (/^[a-z]$/.test(key) ? key.toUpperCase() : key);
+    }
+
+    function spokenKey(key) {
+        const arrow = arrowLabels.get(key);
+        return arrow ? t(arrow.message) : displayKey(key);
+    }
+
+    function renderKeyboardControls() {
+        const keys = activeKeys();
+        controlsPreset.value = controls.preset;
+        customKeys.hidden = controls.preset !== "custom";
+
+        for (const [direction, button] of Object.entries(rebindButtons)) {
+            const key = controls.custom[direction];
+            button.textContent = displayKey(key);
+            button.setAttribute("aria-pressed", String(capturingDirection === direction));
+            button.setAttribute("aria-label", t("Change the key for {direction}, currently {key}.", {
+                direction: t(direction), key: spokenKey(key),
+            }));
+        }
+        const status = controlStatus ? t(controlStatus.message, {
+            direction: controlStatus.direction ? t(controlStatus.direction) : "",
+        }) : "";
+        if (controlsStatus.textContent !== status) {
+            controlsStatus.textContent = status;
+        }
+
+        moveKeycaps.dataset.preset = controls.preset;
+        ["up", "left", "down", "right"].forEach((direction, index) => {
+            moveKeys[index].textContent = displayKey(keys[direction]);
+        });
+        moveHint.textContent = t(controlHints[controls.preset]);
+        if (moveKeyDescription) {
+            moveKeyDescription.textContent = controls.preset === "custom"
+                ? t("Up uses {up}. Down uses {down}. Left uses {left}. Right uses {right}.",
+                    Object.fromEntries(controlDirections.map(direction => [direction, spokenKey(keys[direction])])))
+                : "";
+        }
+    }
+
+    function updateKeyCapture(nextDirection, message, messageDirection = nextDirection) {
+        capturingDirection = nextDirection;
+        controlStatus = message ? { message, direction: messageDirection } : null;
+        renderKeyboardControls();
+    }
 
     function normalizeProgress(saved) {
         const round = engine.isValidState(saved?.round) ? saved.round : engine.createGame();
@@ -457,12 +578,75 @@
     });
     helpClose.addEventListener("click", () => helpDialog.close());
 
+    controlsPreset.addEventListener("change", () => {
+        const preset = controlsPreset.value;
+        if (!Object.hasOwn(controlHints, preset)) {
+            return;
+        }
+        controls = { ...controls, preset };
+        saveControls();
+        updateKeyCapture(null);
+    });
+
+    for (const [direction, button] of Object.entries(rebindButtons)) {
+        button.addEventListener("click", () => {
+            if (capturingDirection === direction) {
+                updateKeyCapture(null, "Key change canceled.");
+                return;
+            }
+            button.focus({ preventScroll: true });
+            updateKeyCapture(direction, "Press a key for {direction}.");
+        });
+        button.addEventListener("focusout", () => {
+            if (capturingDirection === direction) {
+                updateKeyCapture(null, "Key change canceled.");
+            }
+        });
+    }
+
+    settingsDialog.addEventListener("close", () => updateKeyCapture(null));
+    settingsDialog.addEventListener("keydown", (event) => {
+        if (!capturingDirection || event.defaultPrevented || event.isComposing || event.repeat ||
+            event.altKey || event.ctrlKey || event.metaKey || modifierKeys.has(event.key)) {
+            return;
+        }
+        if (event.key === "Escape" || event.key === "Tab") {
+            if (event.key === "Escape") {
+                event.preventDefault();
+            }
+            updateKeyCapture(null, "Key change canceled.");
+            return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+            return;
+        }
+        const key = normalizeKey(event.key);
+        if (!key) {
+            updateKeyCapture(capturingDirection, "Choose a letter, number, symbol, or arrow key.");
+            return;
+        }
+
+        event.preventDefault();
+        const direction = capturingDirection;
+        const conflict = controlDirections.find(other => other !== direction && controls.custom[other] === key);
+        if (conflict) {
+            updateKeyCapture(direction, "That key is already assigned to {direction}.", conflict);
+            return;
+        }
+        controls = { ...controls, custom: { ...controls.custom, [direction]: key } };
+        saveControls();
+        updateKeyCapture(null, "Key set for {direction}.", direction);
+    });
+
     document.addEventListener("keydown", (event) => {
-        if (loadingProgress || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        if (loadingProgress || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
             event.target === assistStrategy || isDialogOpen()) {
             return;
         }
-        const direction = directions.get(event.key.toLowerCase());
+        const key = normalizeKey(event.key);
+        const keys = activeKeys();
+        const direction = controlDirections.find(candidate => keys[candidate] === key ||
+            (controls.preset === "both" && keyboardPresets.wasd[candidate] === key));
         if (direction && engine.getStatus(state) === "playing") {
             event.preventDefault();
             move(direction);
@@ -518,6 +702,7 @@
             showPreview();
         }
         renderAnnouncement();
+        renderKeyboardControls();
     });
     window.addEventListener("resize", finishWithoutMotion);
     document.addEventListener("visibilitychange", () => {
@@ -532,5 +717,7 @@
     });
 
     assistPreviewButton.textContent = t("Preview");
+    renderKeyboardControls();
+    controlsPreset.disabled = false;
     progress.attach({ restore, setLoading, raiseBest });
 })();
