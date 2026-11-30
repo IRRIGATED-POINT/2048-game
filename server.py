@@ -33,6 +33,9 @@ LEADERBOARD_PAGE_SIZE = 25
 STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
+    "/strategies": ("strategies.html", "text/html"),
+    "/strategies.html": ("strategies.html", "text/html"),
+    "/strategies.css": ("strategies.css", "text/css"),
     "/styles.css": ("styles.css", "text/css"),
     "/game-engine.js": ("game-engine.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
