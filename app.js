@@ -24,6 +24,11 @@
     const assistStrategy = document.getElementById("assist-strategy");
     const assistMove = document.getElementById("assist-move");
     const assistStatus = document.getElementById("assist-status");
+    const assistPreviewButton = document.getElementById("assist-preview-button");
+    const assistPreview = document.getElementById("assist-preview");
+    const assistPreviewResult = document.getElementById("assist-preview-result");
+    const assistPreviewBoard = document.getElementById("assist-preview-board");
+    const assistPreviewNote = document.getElementById("assist-preview-note");
     const help = document.getElementById("help");
     const helpDialog = document.getElementById("help-dialog");
     const helpClose = document.getElementById("help-close");
@@ -42,21 +47,29 @@
 
     let { round: state, best } = normalizeProgress(progress.loadGuest());
 
-    const tiles = state.board.map(() => {
-        const cell = document.createElement("div");
-        cell.className = "tile";
-        cell.setAttribute("role", "img");
-        return cell;
-    });
-    board.replaceChildren(...tiles);
+    function createTiles(grid) {
+        const cells = state.board.map(() => {
+            const cell = document.createElement("div");
+            cell.className = "tile";
+            cell.setAttribute("role", "img");
+            return cell;
+        });
+        grid.replaceChildren(...cells);
+        return cells;
+    }
+
+    const tiles = createTiles(board);
+    const previewTiles = createTiles(assistPreviewBoard);
 
     let gesture = null;
     let activeMotion = null;
     let bufferedDirection = null;
     let loadingProgress = true;
+    let recommendation = null;
 
     function stopInput() {
         cancelMotion();
+        hidePreview();
         if (gesture && board.hasPointerCapture(gesture.id)) {
             board.releasePointerCapture(gesture.id);
         }
@@ -89,9 +102,10 @@
 
     function renderStrategyControls(status = engine.getStatus(state)) {
         const remaining = engine.assistsRemaining(state);
-        const unavailable = !strategies || loadingProgress || status !== "playing" || remaining === 0;
+        const unavailable = !strategies || loadingProgress || status !== "playing";
         assistStrategy.disabled = unavailable;
-        assistMove.disabled = unavailable || activeMotion !== null;
+        assistPreviewButton.disabled = unavailable || activeMotion !== null;
+        assistMove.disabled = assistPreviewButton.disabled || remaining === 0;
         const message = strategies
             ? remaining + (remaining === 1 ? " move left this round" : " moves left this round")
             : "Restart the server to load strategies.";
@@ -100,22 +114,26 @@
         }
     }
 
+    function renderTile(tile, value, index) {
+        tile.dataset.value = value;
+        tile.textContent = value || "";
+        if (value) {
+            const row = Math.floor(index / 4) + 1;
+            const column = (index % 4) + 1;
+            tile.removeAttribute("aria-hidden");
+            tile.setAttribute("aria-label", value + ", row " + row + ", column " + column);
+        } else {
+            tile.setAttribute("aria-hidden", "true");
+            tile.removeAttribute("aria-label");
+        }
+    }
+
     function render({ animateSpawn = false, mergedIndices = [], focusEnd = false } = {}) {
         state.board.forEach((value, index) => {
             const tile = tiles[index];
-            tile.dataset.value = value;
-            tile.textContent = value || "";
+            renderTile(tile, value, index);
             tile.classList.toggle("tile--spawned", animateSpawn && index === state.lastSpawn);
             tile.classList.toggle("tile--merged", mergedIndices.includes(index));
-            if (value) {
-                const row = Math.floor(index / 4) + 1;
-                const column = (index % 4) + 1;
-                tile.removeAttribute("aria-hidden");
-                tile.setAttribute("aria-label", value + ", row " + row + ", column " + column);
-            } else {
-                tile.setAttribute("aria-hidden", "true");
-                tile.removeAttribute("aria-label");
-            }
         });
 
         score.textContent = scoreFormat.format(state.score);
@@ -144,6 +162,7 @@
     }
 
     function setState(next) {
+        hidePreview();
         state = next;
         best = Math.max(best, state.score);
         progress.save({ round: state, best });
@@ -313,11 +332,68 @@
     newGame.addEventListener("click", startNewGame);
     playAgain.addEventListener("click", startNewGame);
 
+    function recommendedMove() {
+        const board = state.board;
+        const strategy = assistStrategy.value;
+        if (recommendation?.board !== board || recommendation.strategy !== strategy) {
+            // Keep Monte Carlo repeatable for this board and independent of the next live spawn.
+            let seed = board.reduce((value, tile) => Math.imul(value ^ Math.log2(tile || 1), 16777619), 2166136261);
+            const direction = strategies.chooseMove(board, strategy, () => {
+                seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+                return seed / 2 ** 32;
+            });
+            recommendation = { board, strategy, direction };
+        }
+        return recommendation.direction;
+    }
+
+    function hidePreview() {
+        if (assistPreview.hidden) {
+            return;
+        }
+        assistPreview.hidden = true;
+        assistPreviewButton.textContent = "Preview";
+        assistPreviewButton.setAttribute("aria-expanded", "false");
+    }
+
+    function showPreview() {
+        const direction = recommendedMove();
+        const preview = direction && engine.previewMove(state.board, direction);
+        assistPreview.hidden = false;
+        assistPreviewButton.textContent = "Hide preview";
+        assistPreviewButton.setAttribute("aria-expanded", "true");
+        assistPreviewBoard.hidden = !preview;
+        assistPreviewNote.hidden = !preview;
+        if (preview) {
+            preview.board.forEach((value, index) => renderTile(previewTiles[index], value, index));
+            assistPreviewResult.textContent = "Slide " + direction + " · +" + scoreFormat.format(preview.points) + " merge points";
+        } else {
+            assistPreviewResult.textContent = "No legal move to preview.";
+        }
+    }
+
+    assistPreviewButton.addEventListener("click", () => {
+        if (assistPreviewButton.disabled || isDialogOpen()) {
+            return;
+        }
+        if (assistPreview.hidden) {
+            showPreview();
+        } else {
+            hidePreview();
+        }
+    });
+
+    assistStrategy.addEventListener("change", () => {
+        if (!assistPreview.hidden) {
+            showPreview();
+        }
+    });
+
     assistMove.addEventListener("click", () => {
         if (assistMove.disabled || isDialogOpen()) {
             return;
         }
-        const direction = strategies.chooseMove(state.board, assistStrategy.value);
+        const direction = recommendedMove();
         if (direction && move(direction, true) && engine.getStatus(state) === "playing") {
             focusBoard();
         }

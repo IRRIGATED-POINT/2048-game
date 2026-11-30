@@ -68,8 +68,16 @@
             <option value="expectimax" selected>Expectimax</option>
             <option value="monte-carlo">Monte Carlo</option>
           </select>
+          <button class="button button-secondary" id="assist-preview-button" type="button"
+                  aria-controls="assist-preview" aria-expanded="false" disabled>Preview</button>
           <button class="button button-secondary" id="assist-move" type="button"
                   aria-describedby="assist-status" disabled>Use strategy</button>
+        </div>
+        <div class="strategy-preview" id="assist-preview" hidden>
+          <p class="strategy-preview-result" id="assist-preview-result" role="status"></p>
+          <div class="board strategy-preview-board" id="assist-preview-board" role="group"
+               aria-label="Board after the recommended slide" aria-describedby="assist-preview-note"></div>
+          <p class="strategy-preview-note" id="assist-preview-note">Previewing is free. A random tile appears when you play the move.</p>
         </div>
       </div>
       <p class="progress-status" id="progress-status" hidden></p>
