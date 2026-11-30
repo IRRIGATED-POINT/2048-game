@@ -128,11 +128,15 @@
         board.focus({ preventScroll: true });
     }
 
+    function isDialogOpen() {
+        return document.querySelector("dialog[open]") !== null;
+    }
+
     function showMove(mergedIndices, animate) {
         render({
             animateSpawn: animate,
             mergedIndices: animate ? mergedIndices : [],
-            focusEnd: !document.hidden && !helpDialog.open,
+            focusEnd: !document.hidden && !isDialogOpen(),
         });
         if (engine.getStatus(state) === "playing") {
             announce("Move " + state.moves + ". " + describeScore());
@@ -231,7 +235,7 @@
     }
 
     function move(direction) {
-        if (helpDialog.open || engine.getStatus(state) !== "playing") {
+        if (isDialogOpen() || engine.getStatus(state) !== "playing") {
             return;
         }
         if (activeMotion) {
@@ -288,7 +292,7 @@
     helpClose.addEventListener("click", () => helpDialog.close());
 
     document.addEventListener("keydown", (event) => {
-        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || helpDialog.open) {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isDialogOpen()) {
             return;
         }
         const direction = directions.get(event.key.toLowerCase());

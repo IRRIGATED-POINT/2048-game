@@ -1,0 +1,15 @@
+# Sumshift
+
+Slide matching tiles together until you reach 2048. Move with the arrow keys, WASD, or a swipe.
+
+## Run locally
+
+From the workspace directory, start the game with Python 3.10 or later.
+
+```sh
+python server.py
+```
+
+Open [Sumshift on localhost](http://127.0.0.1:8000/). Select **Sign in**, then **Create an account** to choose a username and password. You can sign out from the account menu and sign back in with the same credentials.
+
+Accounts and sessions are stored in `instance/sumshift.sqlite3`. Use `--port` to choose another local port or `--db` to choose a database file. For guest play, you can also open `index.html` directly.

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="game-engine.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="auth.js"></script>
 </head>
 <body>
   <header class="site-header">
@@ -18,10 +19,14 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>Sumshift</span>
       </div>
-      <button class="help-button" type="button" id="help">
-        <span class="help-icon" aria-hidden="true">?</span>
-        How to play
-      </button>
+      <div class="header-actions">
+        <button class="help-button" type="button" id="help">
+          <span class="help-icon" aria-hidden="true">?</span>
+          How to play
+        </button>
+        <button class="account-button" type="button" id="account-button" aria-haspopup="dialog"
+                aria-controls="account-dialog">Sign in</button>
+      </div>
     </div>
   </header>
 
@@ -85,5 +90,46 @@
       <button class="button button-primary" id="help-close" type="button">Got it</button>
     </div>
   </dialog>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <div class="dialog-card account-card">
+      <div class="account-card-header">
+        <h2 id="account-title">Sign in</h2>
+        <button class="account-close" id="account-close" type="button" aria-label="Close account dialog">×</button>
+      </div>
+
+      <p class="account-note" id="account-checking" role="status" hidden>Checking your session…</p>
+      <p class="account-note" id="account-unavailable" hidden>
+        Run <code>python server.py</code> and open the address it prints to use accounts.
+      </p>
+
+      <form class="account-form" id="account-form" method="dialog" novalidate hidden>
+        <div class="account-field">
+          <label for="account-username">Username</label>
+          <input id="account-username" name="username" required
+                 autocomplete="username" autocapitalize="none" spellcheck="false">
+          <p class="account-note" id="account-username-hint" hidden>3–24 characters. Start with a letter or number.</p>
+        </div>
+        <div class="account-field">
+          <label for="account-password">Password</label>
+          <input id="account-password" name="password" type="password" required autocomplete="current-password">
+          <p class="account-note" id="account-password-hint" hidden>Use 15–128 characters.</p>
+        </div>
+        <button class="button button-primary account-submit" id="account-submit" type="submit">Sign in</button>
+      </form>
+
+      <div class="account-signed-in" id="account-signed-in" hidden>
+        <p class="account-note">Signed in as <strong id="account-name"></strong></p>
+        <button class="button button-secondary" id="account-sign-out" type="button">Sign out</button>
+      </div>
+      <p class="account-error" id="account-error" role="alert"></p>
+
+      <div class="account-switch" id="account-switch" hidden>
+        <span id="account-switch-label">New to Sumshift?</span>
+        <button class="account-switch-button" id="account-switch-button" type="button">Create an account</button>
+      </div>
+    </div>
+  </dialog>
+  <p class="sr-only" id="account-announcement" role="status"></p>
 </body>
 </html>

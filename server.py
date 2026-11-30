@@ -1,0 +1,342 @@
+"""Serve the local Sumshift game and its account API using Python and SQLite."""
+
+import argparse
+from collections import deque
+from contextlib import closing
+import hashlib
+import hmac
+from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+from threading import BoundedSemaphore, Lock
+import time
+
+
+ROOT = Path(__file__).resolve().parent
+DEFAULT_DB = ROOT / "instance" / "sumshift.sqlite3"
+HOST = "127.0.0.1"
+SESSION_COOKIE = "sumshift_session"
+SESSION_SECONDS = 7 * 24 * 60 * 60
+MAX_REQUEST_BYTES = 4096
+AUTH_ATTEMPT_LIMIT = 20
+AUTH_ATTEMPT_WINDOW = 60
+USERNAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,23}")
+TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+STATIC_FILES = {
+    "/": ("index.html", "text/html"),
+    "/index.html": ("index.html", "text/html"),
+    "/styles.css": ("styles.css", "text/css"),
+    "/game-engine.js": ("game-engine.js", "text/javascript"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/auth.js": ("auth.js", "text/javascript"),
+}
+
+
+class RequestError(Exception):
+    def __init__(self, status, message, retry_after=None):
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
+
+def password_digest(password, salt):
+    return hashlib.scrypt(
+        password, salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32
+    )
+
+
+def token_digest(token):
+    return hashlib.sha256(token.encode("ascii")).digest()
+
+
+class AccountStore:
+    def __init__(self, database):
+        self.database = Path(database)
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        self.dummy_salt = secrets.token_bytes(16)
+        self.dummy_digest = secrets.token_bytes(32)
+        with closing(self.connect()) as db:
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    username_key TEXT NOT NULL UNIQUE,
+                    salt BLOB NOT NULL,
+                    password_digest BLOB NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token_digest BLOB PRIMARY KEY NOT NULL,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+                """
+            )
+
+    def connect(self):
+        db = sqlite3.connect(self.database)
+        db.execute("PRAGMA foreign_keys = ON")
+        return db
+
+    def session_user(self, session):
+        if session is None:
+            return None
+        with closing(self.connect()) as db:
+            user = db.execute(
+                """
+                SELECT users.username
+                FROM sessions JOIN users ON sessions.user_id = users.id
+                WHERE sessions.token_digest = ? AND sessions.expires_at > ?
+                """,
+                (session, int(time.time())),
+            ).fetchone()
+        return {"username": user[0]} if user else None
+
+    def new_session(self, db, user_id, previous_session):
+        now = int(time.time())
+        token = secrets.token_urlsafe(32)
+        db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+        if previous_session is not None:
+            db.execute("DELETE FROM sessions WHERE token_digest = ?", (previous_session,))
+        db.execute(
+            "INSERT INTO sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)",
+            (token_digest(token), user_id, now + SESSION_SECONDS),
+        )
+        return token
+
+    def register(self, username, password, previous_session):
+        salt = secrets.token_bytes(16)
+        digest = password_digest(password, salt)
+        with closing(self.connect()) as db, db:
+            created = db.execute(
+                """
+                INSERT INTO users (username, username_key, salt, password_digest)
+                VALUES (?, ?, ?, ?) ON CONFLICT(username_key) DO NOTHING
+                """,
+                (username, username.lower(), salt, digest),
+            )
+            if created.rowcount == 0:
+                raise RequestError(HTTPStatus.CONFLICT, "That username is already taken.")
+            token = self.new_session(db, created.lastrowid, previous_session)
+        return {"username": username}, token
+
+    def login(self, username, password, previous_session):
+        with closing(self.connect()) as db, db:
+            user = db.execute(
+                "SELECT id, username, salt, password_digest FROM users WHERE username_key = ?",
+                (username.lower(),),
+            ).fetchone()
+            salt, expected = user[2:] if user else (self.dummy_salt, self.dummy_digest)
+            matched = hmac.compare_digest(password_digest(password, salt), expected)
+            if user is None or not matched:
+                raise RequestError(HTTPStatus.UNAUTHORIZED, "Incorrect username or password.")
+            token = self.new_session(db, user[0], previous_session)
+        return {"username": user[1]}, token
+
+    def logout(self, session):
+        if session is not None:
+            with closing(self.connect()) as db, db:
+                db.execute("DELETE FROM sessions WHERE token_digest = ?", (session,))
+
+
+class SumshiftServer(ThreadingHTTPServer):
+    def __init__(self, port, database):
+        self.accounts = AccountStore(database)
+        self.auth_slots = BoundedSemaphore(2)
+        self.attempts = deque()
+        self.attempts_lock = Lock()
+        super().__init__((HOST, port), SumshiftHandler)
+
+    def admit_auth_attempt(self):
+        with self.attempts_lock:
+            now = time.monotonic()
+            while self.attempts and self.attempts[0] <= now - AUTH_ATTEMPT_WINDOW:
+                self.attempts.popleft()
+            if len(self.attempts) >= AUTH_ATTEMPT_LIMIT:
+                retry_after = max(1, int(self.attempts[0] + AUTH_ATTEMPT_WINDOW - now) + 1)
+                raise RequestError(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    "Too many sign-in attempts. Try again in a minute.",
+                    retry_after,
+                )
+            self.attempts.append(now)
+
+
+class SumshiftHandler(BaseHTTPRequestHandler):
+    server_version = "Sumshift"
+    sys_version = ""
+    timeout = 10
+
+    def do_GET(self):
+        self.dispatch()
+
+    def do_HEAD(self):
+        self.dispatch()
+
+    def do_POST(self):
+        self.dispatch()
+
+    def log_message(self, format, *args):
+        # Request targets may contain text typed by a client.
+        pass
+
+    def dispatch(self):
+        route = self.path.partition("?")[0]
+        try:
+            self.verify_origin()
+            if self.command == "POST":
+                self.handle_post(route)
+            elif route == "/api/session":
+                self.send_json(HTTPStatus.OK, {"user": self.server.accounts.session_user(self.session())})
+            elif route in STATIC_FILES:
+                filename, content_type = STATIC_FILES[route]
+                body = (ROOT / filename).read_bytes()
+                self.send_body(HTTPStatus.OK, content_type, body, {"Cache-Control": "no-cache"})
+            else:
+                raise RequestError(HTTPStatus.NOT_FOUND, "Page not found.")
+        except RequestError as error:
+            headers = {"Retry-After": str(error.retry_after)} if error.retry_after else None
+            self.send_json(error.status, {"error": str(error)}, headers)
+        except FileNotFoundError:
+            self.send_json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
+        except (sqlite3.Error, ValueError):
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "Accounts are temporarily unavailable."})
+
+    def verify_origin(self):
+        hosts = self.headers.get_all("Host", [])
+        port = self.server.server_port
+        allowed = {f"localhost:{port}", f"{HOST}:{port}"}
+        if port == 80:
+            allowed.update(("localhost", HOST))
+        if len(hosts) != 1 or hosts[0].lower() not in allowed:
+            raise RequestError(HTTPStatus.FORBIDDEN, "Open Sumshift at its local server address.")
+        origins = self.headers.get_all("Origin", [])
+        if origins and (len(origins) != 1 or origins[0].lower() != f"http://{hosts[0].lower()}"):
+            raise RequestError(HTTPStatus.FORBIDDEN, "This request must come from the Sumshift page.")
+
+    def handle_post(self, route):
+        if route not in {"/api/register", "/api/login", "/api/logout"}:
+            raise RequestError(HTTPStatus.NOT_FOUND, "Page not found.")
+        data = self.read_json()
+        session = self.session()
+        if route == "/api/logout":
+            self.server.accounts.logout(session)
+            self.send_user(HTTPStatus.OK, None, "")
+            return
+
+        register = route == "/api/register"
+        username, password = self.credentials(data, register)
+        if not self.server.auth_slots.acquire(blocking=False):
+            raise RequestError(HTTPStatus.TOO_MANY_REQUESTS, "Try again in a moment.", 1)
+        try:
+            self.server.admit_auth_attempt()
+            if register:
+                user, token = self.server.accounts.register(username, password, session)
+            else:
+                user, token = self.server.accounts.login(username, password, session)
+        finally:
+            self.server.auth_slots.release()
+        self.send_user(HTTPStatus.CREATED if register else HTTPStatus.OK, user, token)
+
+    def read_json(self):
+        if self.headers.get_content_type() != "application/json":
+            raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send a JSON request.")
+        lengths = self.headers.get_all("Content-Length", [])
+        if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1:
+            raise RequestError(HTTPStatus.BAD_REQUEST, "Invalid request body.")
+        if not re.fullmatch(r"[0-9]+", lengths[0]):
+            raise RequestError(HTTPStatus.BAD_REQUEST, "Invalid request body.")
+        if len(lengths[0]) > 4 or int(lengths[0]) > MAX_REQUEST_BYTES:
+            raise RequestError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Request body is too large.")
+        length = int(lengths[0])
+        try:
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError("Incomplete JSON request.")
+            data = json.loads(body.decode("utf-8"))
+        except TimeoutError as error:
+            raise RequestError(HTTPStatus.REQUEST_TIMEOUT, "Request body timed out.") from error
+        except (ValueError, RecursionError) as error:
+            raise RequestError(HTTPStatus.BAD_REQUEST, "Invalid JSON request.") from error
+        if not isinstance(data, dict):
+            raise RequestError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
+        return data
+
+    def credentials(self, data, register):
+        username, password = data.get("username"), data.get("password")
+        username_valid = isinstance(username, str) and USERNAME_PATTERN.fullmatch(username)
+        if not username_valid and register:
+            raise RequestError(
+                HTTPStatus.BAD_REQUEST,
+                "Use 3–24 letters, numbers, underscores, or hyphens. Start with a letter or number.",
+            )
+        encoded = None
+        if isinstance(password, str) and 15 <= len(password) <= 128:
+            try:
+                encoded = password.encode("utf-8")
+            except UnicodeEncodeError:
+                pass
+        if encoded is None and register:
+            raise RequestError(HTTPStatus.BAD_REQUEST, "Use a password with 15–128 characters.")
+        if not username_valid or encoded is None:
+            raise RequestError(HTTPStatus.UNAUTHORIZED, "Incorrect username or password.")
+        return username, encoded
+
+    def session(self):
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return None
+        cookie = cookies.get(SESSION_COOKIE)
+        return token_digest(cookie.value) if cookie and TOKEN_PATTERN.fullmatch(cookie.value) else None
+
+    def send_user(self, status, user, token):
+        age = SESSION_SECONDS if token else 0
+        cookie = f"{SESSION_COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"
+        self.send_json(status, {"user": user}, {"Set-Cookie": cookie})
+
+    def send_json(self, status, data, headers=None):
+        body = json.dumps(data).encode("utf-8")
+        self.send_body(status, "application/json", body, {"Cache-Control": "no-store", **(headers or {})})
+
+    def send_body(self, status, content_type, body, headers):
+        self.send_response(status)
+        self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+
+def make_server(port=8000, database=DEFAULT_DB):
+    return SumshiftServer(port, database)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite database path")
+    options = parser.parse_args()
+    if not 0 <= options.port <= 65535:
+        parser.error("--port must be between 0 and 65535")
+    with make_server(options.port, options.db) as server:
+        print(f"Sumshift is running at http://{HOST}:{server.server_port}/", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
