@@ -1,4 +1,4 @@
-"""Serve the local Sumshift game and its account API using Python and SQLite."""
+"""Serve the local Sumshift game using Python and SQLite."""
 
 import argparse
 from collections import deque
@@ -13,9 +13,12 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import sys
 from threading import BoundedSemaphore, Lock
 import time
 from urllib.parse import parse_qs
+
+from daily import DailyChallenge, daily_date
 
 
 ROOT = Path(__file__).resolve().parent
@@ -37,6 +40,12 @@ STATIC_FILES = {
     "/strategies": ("strategies.html", "text/html"),
     "/strategies.html": ("strategies.html", "text/html"),
     "/strategies.css": ("strategies.css", "text/css"),
+    "/daily": ("daily.html", "text/html"),
+    "/daily.html": ("daily.html", "text/html"),
+    "/daily.css": ("daily.css", "text/css"),
+    "/daily-page.js": ("daily-page.js", "text/javascript"),
+    "/daily-locales.js": ("daily-locales.js", "text/javascript"),
+    "/daily-random.js": ("daily-random.js", "text/javascript"),
     "/i18n.js": ("i18n.js", "text/javascript"),
     "/game-locales.js": ("game-locales.js", "text/javascript"),
     "/guide-locales.js": ("guide-locales.js", "text/javascript"),
@@ -328,12 +337,18 @@ class AccountStore:
 
 
 class SumshiftServer(ThreadingHTTPServer):
-    def __init__(self, port, database):
+    def __init__(self, port, database, node=None):
         self.accounts = AccountStore(database)
+        self.daily = DailyChallenge(database, node)
         self.auth_slots = BoundedSemaphore(2)
         self.attempts = deque()
         self.attempts_lock = Lock()
         super().__init__((HOST, port), SumshiftHandler)
+        self.daily.start()
+
+    def server_close(self):
+        self.daily.close()
+        super().server_close()
 
     def admit_auth_attempt(self):
         with self.attempts_lock:
@@ -380,6 +395,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, self.server.accounts.read_progress(self.session()))
             elif route == "/api/leaderboard":
                 self.send_json(HTTPStatus.OK, self.server.accounts.leaderboard(leaderboard_page(query)))
+            elif route == "/api/daily":
+                self.send_daily_results(query)
             elif route in STATIC_FILES:
                 filename, content_type = STATIC_FILES[route]
                 body = (ROOT / filename).read_bytes()
@@ -393,6 +410,17 @@ class SumshiftHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Page not found."})
         except (sqlite3.Error, ValueError):
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "Accounts are temporarily unavailable."})
+
+    def send_daily_results(self, query):
+        try:
+            selected = daily_date(query)
+        except ValueError as error:
+            raise RequestError(HTTPStatus.BAD_REQUEST, "Choose a valid date in YYYY-MM-DD format.") from error
+        try:
+            report = self.server.daily.report(selected)
+        except sqlite3.Error as error:
+            raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "Daily Challenge results are temporarily unavailable.") from error
+        self.send_json(HTTPStatus.OK, report)
 
     def verify_origin(self):
         hosts = self.headers.get_all("Host", [])
@@ -509,18 +537,21 @@ class SumshiftHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
 
-def make_server(port=8000, database=DEFAULT_DB):
-    return SumshiftServer(port, database)
+def make_server(port=8000, database=DEFAULT_DB, node=None):
+    return SumshiftServer(port, database, node)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite database path")
+    parser.add_argument("--node", help="Node.js executable used to generate Daily Challenge results")
     options = parser.parse_args()
     if not 0 <= options.port <= 65535:
         parser.error("--port must be between 0 and 65535")
-    with make_server(options.port, options.db) as server:
+    with make_server(options.port, options.db, options.node) as server:
+        if server.daily.node is None:
+            print("Set --node or add Node.js to PATH to generate Daily Challenge results.", file=sys.stderr)
         print(f"Sumshift is running at http://{HOST}:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

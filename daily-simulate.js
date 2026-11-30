@@ -1,0 +1,54 @@
+'use strict';
+
+require('./game-engine.js');
+require('./strategies-engine.js');
+require('./daily-random.js');
+
+const engine = globalThis.SumshiftEngine;
+const strategies = globalThis.SumshiftStrategies;
+const daily = globalThis.SumshiftDaily;
+const algorithmIds = ['corner', 'greedy', 'minimax', 'expectimax', 'monte-carlo'];
+const runsPerAlgorithm = 5;
+const uint32Range = 0x100000000;
+
+function simulationSeeds(seed) {
+  const seeds = new Set([seed]);
+  const random = daily.initialRandom(seed ^ 0xa4093822);
+  while (seeds.size < runsPerAlgorithm) {
+    seeds.add(Math.floor(random() * uint32Range));
+  }
+  return [...seeds];
+}
+
+function playGame(id, seed) {
+  let state = engine.createGame(daily.initialRandom(seed));
+  while (engine.getStatus(state) === 'playing') {
+    const direction = strategies.chooseMove(state.board, id, daily.strategyRandom(seed, state.moves));
+    const next = engine.move(state, direction, daily.moveRandom(seed, state.moves));
+    if (next === state) {
+      throw new Error(`${id} could not choose a legal move for seed ${seed}.`);
+    }
+    state = engine.continueGame(next);
+  }
+  return { seed, score: state.score, moves: state.moves, largestTile: Math.max(...state.board) };
+}
+
+function main() {
+  const arg = process.argv[2];
+  const seed = Number(arg);
+  if (process.argv.length !== 3 || !/^\d+$/.test(arg) || !Number.isInteger(seed) || seed >= uint32Range) {
+    console.error('Usage: node daily-simulate.js <uint32-seed>');
+    process.exitCode = 1;
+    return;
+  }
+
+  const seeds = simulationSeeds(seed);
+  const algorithms = algorithmIds.map(id => {
+    const runs = seeds.map(runSeed => playGame(id, runSeed));
+    const averageScore = runs.reduce((total, run) => total + run.score, 0) / runs.length;
+    return { id, runs, averageScore };
+  });
+  console.log(JSON.stringify({ seeds, algorithms }));
+}
+
+main();

@@ -4,7 +4,7 @@
     const languages = ["en", "zh-CN", "es", "fr", "ja"];
     const storageKey = "sumshift.language";
     const messages = Object.assign(Object.create(null),
-        globalThis.SumshiftGameMessages, globalThis.SumshiftGuideMessages);
+        globalThis.SumshiftGameMessages, globalThis.SumshiftGuideMessages, globalThis.SumshiftDailyMessages);
     const settingsButton = document.getElementById("settings-button");
     const settingsDialog = document.getElementById("settings-dialog");
     const settingsClose = document.getElementById("settings-close");

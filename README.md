@@ -23,4 +23,12 @@ Select **Leaderboard** to see the highest saved account scores on the server. Pl
 Open **Strategy guide** from the game to compare approaches to choosing moves in 2048.
 Choose an algorithm and select **Preview** to see its recommended slide and the resulting board before the next tile spawns. Previewing is free. **Use strategy** plays the recommended move and spends one of three uses per round. Undo moves the tiles back and keeps the strategy use counted.
 
+## Daily Challenge
+
+Open **Daily Challenge** to play the shared board for the current UTC date or view an earlier day's saved simulation results. Restarting the challenge uses the same seed. Challenge progress is saved in the current browser, separately from regular games.
+
+The server runs five games per strategy in the background when it starts and finds today's results missing, or when a new UTC day starts. All five strategies use the same five seeds, including the player seed. The server saves each game's score, moves, and largest tile, plus each strategy's average score, in the SQLite database. Opening the results page reads those saved results.
+
+The simulation worker needs `node` on the server's `PATH`. If Node.js is installed elsewhere, start the server with `python server.py --node /path/to/node`. With the server offline, new results are generated for the current day when it starts again.
+
 Use `--port` to choose another local port or `--db` to choose a database file. For guest play, you can also open `index.html` directly.

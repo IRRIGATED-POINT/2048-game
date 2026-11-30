@@ -3,6 +3,9 @@
 
     const engine = globalThis.SumshiftEngine;
     const guestKey = "sumshift.v1";
+    const requestedDate = new URLSearchParams(location.search).get("daily");
+    const dailySeed = globalThis.SumshiftDaily?.seedForDate(requestedDate) ?? null;
+    const dailyChallenge = dailySeed === null ? null : { date: requestedDate, seed: dailySeed };
     const status = document.getElementById("progress-status");
     let game;
     let selectedUsername;
@@ -25,8 +28,13 @@
         }
     }
 
+    function dailyKey(username) {
+        const player = username ? "account." + username.toLowerCase() : "guest";
+        return `sumshift.daily.v1.${dailyChallenge.date}.${player}`;
+    }
+
     function loadGuest() {
-        return read(guestKey) ?? {};
+        return read(dailyChallenge ? dailyKey(null) : guestKey) ?? {};
     }
 
     function renderStatus() {
@@ -111,6 +119,12 @@
             return;
         }
         selectedUsername = username;
+        if (dailyChallenge) {
+            const key = dailyKey(username);
+            write(key, game.restore(read(key)));
+            game.setLoading(false);
+            return;
+        }
         if (active) {
             clearTimeout(active.retry);
         }
@@ -237,7 +251,9 @@
     }
 
     function save(progress) {
-        if (!active) {
+        if (dailyChallenge) {
+            write(dailyKey(selectedUsername), progress);
+        } else if (!active) {
             write(guestKey, progress);
         } else {
             active.progress = progress;
@@ -250,6 +266,7 @@
     window.addEventListener("online", () => void flush());
     window.addEventListener("sumshift:language", renderStatus);
     globalThis.SumshiftProgress = {
+        dailyChallenge,
         loadGuest,
         attach(handlers) {
             game = handlers;

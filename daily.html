@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" data-i18n-content="daily.description" content="Play Sumshift’s seeded daily puzzle and compare saved results from five 2048 algorithms.">
+  <meta name="theme-color" content="#121b16">
+  <link rel="icon" href="data:,">
+  <title data-i18n="daily.pageTitle">Daily Challenge · Sumshift</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="daily.css">
+  <script src="game-locales.js" defer></script>
+  <script src="daily-locales.js" defer></script>
+  <script src="i18n.js" defer></script>
+  <script src="daily-random.js" defer></script>
+  <script src="daily-page.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="wordmark">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>Sumshift</span>
+      </div>
+      <div class="header-actions">
+        <a class="daily-link button button-secondary" href="index.html" data-i18n="daily.backGame">Back to game</a>
+        <button class="settings-button" id="settings-button" type="button" aria-haspopup="dialog"
+                aria-controls="settings-dialog" data-i18n="settings.title" disabled>Settings</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="daily-main">
+    <h1 data-i18n="daily.title">Daily Challenge</h1>
+    <p class="daily-intro" data-i18n="daily.intro">Everyone starts with the same board. A new challenge begins at midnight UTC.</p>
+    <div class="daily-start" id="daily-start" hidden>
+      <a class="daily-link button button-primary" id="daily-play" data-i18n="daily.play">Play today’s challenge</a>
+      <time id="daily-today"></time>
+    </div>
+
+    <section class="daily-results" aria-labelledby="daily-results-title">
+      <div class="daily-results-header">
+        <div>
+          <h2 id="daily-results-title" data-i18n="daily.results">Algorithm results</h2>
+          <p data-i18n="daily.method">Each algorithm plays five games with the same five seeds. The first game uses the Daily Challenge seed. Every game runs until there are no moves left.</p>
+        </div>
+        <div class="daily-date-field">
+          <label for="daily-date" data-i18n="daily.resultsDate">Results date (UTC)</label>
+          <select class="settings-select" id="daily-date" disabled></select>
+        </div>
+      </div>
+
+      <p id="daily-status" class="daily-status" role="status" data-i18n="daily.loading">Loading the Daily Challenge…</p>
+      <button class="button button-secondary daily-retry" id="daily-retry" type="button" data-i18n="daily.retryLoad" hidden>Try again</button>
+      <noscript><p class="daily-status">Enable JavaScript to play the Daily Challenge and see the saved results.</p></noscript>
+
+      <div id="daily-data" hidden>
+        <table class="daily-table">
+          <caption class="sr-only" data-i18n="daily.averageCaption">Average scores across the five games</caption>
+          <thead>
+            <tr>
+              <th scope="col" data-i18n="daily.algorithm">Algorithm</th>
+              <th scope="col" data-i18n="daily.average">Average score</th>
+            </tr>
+          </thead>
+          <tbody id="daily-averages"></tbody>
+        </table>
+        <div class="daily-individual">
+          <h3 data-i18n="daily.individual">Individual games</h3>
+          <div class="daily-run-list" id="daily-runs"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-card">
+      <div class="dialog-header">
+        <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
+        <button class="dialog-close" id="settings-close" type="button" aria-label="Close settings"
+                data-i18n-aria-label="settings.close">×</button>
+      </div>
+      <label for="settings-language" data-i18n="settings.language">Language</label>
+      <select class="settings-select" id="settings-language" autofocus>
+        <option value="en" lang="en">English</option>
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="es" lang="es">Español</option>
+        <option value="fr" lang="fr">Français</option>
+        <option value="ja" lang="ja">日本語</option>
+      </select>
+    </div>
+  </dialog>
+</body>
+</html>

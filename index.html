@@ -10,9 +10,11 @@
   <title data-i18n="game.title">Sumshift · 2048 puzzle</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="game-locales.js"></script>
+  <script defer src="daily-locales.js"></script>
   <script defer src="i18n.js"></script>
   <script defer src="game-engine.js"></script>
   <script defer src="strategies-engine.js"></script>
+  <script defer src="daily-random.js"></script>
   <script defer src="progress.js"></script>
   <script defer src="app.js"></script>
   <script defer src="auth.js"></script>
@@ -44,6 +46,11 @@
     <section class="game-controls" aria-labelledby="game-title">
       <h1 id="game-title"><span class="game-title-text" data-i18n="game.heading">Merge to</span> <span class="game-title-number">2048</span></h1>
       <p class="intro" data-i18n="game.intro">Slide the board and combine tiles with the same number.</p>
+      <section id="daily-round" class="daily-round" aria-labelledby="daily-round-title" hidden>
+        <h2 id="daily-round-title" data-i18n="daily.title">Daily Challenge</h2>
+        <p><span data-i18n="daily.roundDate">Challenge date</span> <time id="daily-round-date"></time></p>
+        <p data-i18n="daily.browserSave">Challenge progress is saved in this browser.</p>
+      </section>
 
       <dl class="scoreboard">
         <div class="score-card">
@@ -87,7 +94,12 @@
         </div>
       </div>
       <p class="progress-status" id="progress-status" hidden></p>
-      <a class="strategy-link" href="strategies.html" data-i18n="strategy.guide">Strategy guide</a>
+      <div class="game-links">
+        <a class="strategy-link" href="strategies.html" data-i18n="strategy.guide">Strategy guide</a>
+        <a class="strategy-link" id="daily-link" href="daily.html" data-i18n="daily.title">Daily Challenge</a>
+        <a class="strategy-link" id="daily-results-link" href="daily.html" data-i18n="daily.backResults" hidden>Daily Challenge results</a>
+        <a class="strategy-link" id="regular-game-link" href="index.html" data-i18n="daily.regularGame" hidden>Regular game</a>
+      </div>
     </section>
 
     <section class="play-area" aria-label="Play area" data-i18n-aria-label="game.playArea">

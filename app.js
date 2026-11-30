@@ -4,6 +4,8 @@
     const engine = globalThis.SumshiftEngine;
     const strategies = globalThis.SumshiftStrategies;
     const progress = globalThis.SumshiftProgress;
+    const daily = globalThis.SumshiftDaily;
+    const dailyChallenge = progress.dailyChallenge;
     const scoreFormat = new Intl.NumberFormat();
     const formatNumber = value => globalThis.SumshiftI18n?.number(value) ?? scoreFormat.format(value);
     const t = (message, values = {}) => globalThis.SumshiftI18n?.t(message, values) ??
@@ -164,9 +166,20 @@
     }
 
     function normalizeProgress(saved) {
-        const round = engine.isValidState(saved?.round) ? saved.round : engine.createGame();
+        const round = engine.isValidState(saved?.round) ? saved.round : createRound();
         const savedBest = Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
         return { round, best: Math.max(savedBest, round.score) };
+    }
+
+    function createRound() {
+        return engine.createGame(dailyChallenge ? daily.initialRandom(dailyChallenge.seed) : Math.random);
+    }
+
+    function labelRoundActions() {
+        const english = "Restart challenge";
+        const label = globalThis.SumshiftI18n?.t("daily.retry", {}, english) ?? english;
+        newGame.textContent = label;
+        playAgain.textContent = label;
     }
 
     let { round: state, best } = normalizeProgress(progress.loadGuest());
@@ -450,7 +463,8 @@
             return false;
         }
 
-        const effects = engine.moveWithEffects(state, direction, Math.random, assisted);
+        const random = dailyChallenge ? daily.moveRandom(dailyChallenge.seed, state.moves) : Math.random;
+        const effects = engine.moveWithEffects(state, direction, random, assisted);
         if (effects.state === state) {
             return false;
         }
@@ -468,7 +482,7 @@
         if (loadingProgress) {
             return;
         }
-        update(engine.createGame());
+        update(createRound());
         announce("New game started. Score {score}.");
         focusBoard();
     }
@@ -482,10 +496,11 @@
         if (recommendation?.board !== board || recommendation.strategy !== strategy) {
             // Keep Monte Carlo repeatable for this board and independent of the next live spawn.
             let seed = board.reduce((value, tile) => Math.imul(value ^ Math.log2(tile || 1), 16777619), 2166136261);
-            const direction = strategies.chooseMove(board, strategy, () => {
+            const random = dailyChallenge ? daily.strategyRandom(dailyChallenge.seed, state.moves) : () => {
                 seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
                 return seed / 2 ** 32;
-            });
+            };
+            const direction = strategies.chooseMove(board, strategy, random);
             recommendation = { board, strategy, direction };
         }
         return recommendation.direction;
@@ -703,6 +718,9 @@
         }
         renderAnnouncement();
         renderKeyboardControls();
+        if (dailyChallenge) {
+            labelRoundActions();
+        }
     });
     window.addEventListener("resize", finishWithoutMotion);
     document.addEventListener("visibilitychange", () => {
@@ -719,5 +737,17 @@
     assistPreviewButton.textContent = t("Preview");
     renderKeyboardControls();
     controlsPreset.disabled = false;
+    if (dailyChallenge) {
+        const roundDate = document.getElementById("daily-round-date");
+        const resultsLink = document.getElementById("daily-results-link");
+        roundDate.dateTime = dailyChallenge.date;
+        roundDate.textContent = dailyChallenge.date;
+        resultsLink.href = `daily.html?date=${dailyChallenge.date}`;
+        document.getElementById("daily-round").hidden = false;
+        document.getElementById("daily-link").hidden = true;
+        resultsLink.hidden = false;
+        document.getElementById("regular-game-link").hidden = false;
+        labelRoundActions();
+    }
     progress.attach({ restore, setLoading, raiseBest });
 })();

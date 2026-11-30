@@ -1,0 +1,189 @@
+.daily-main {
+  width: min(100% - 3.5rem, 61rem);
+  margin: clamp(2rem, 6vw, 4.8rem) auto 0;
+  padding-bottom: clamp(2.5rem, 7vw, 6rem);
+}
+
+.daily-main h1 {
+  margin: 0;
+  font-size: clamp(2.35rem, 7vw, 4.9rem);
+  line-height: 1.05;
+  letter-spacing: -.065em;
+}
+
+.daily-intro, .daily-results-header p, .daily-status {
+  margin: .65rem 0 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.daily-intro {
+  font-size: clamp(1rem, 2vw, 1.17rem);
+}
+
+.daily-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem 1rem;
+  margin-top: 1.15rem;
+}
+
+.daily-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.header-actions .daily-link {
+  min-height: 2.75rem;
+  border-radius: .55rem;
+  padding: .34rem clamp(.55rem, 1.5vw, .92rem);
+  font-size: .89rem;
+}
+
+.daily-link:focus-visible, .daily-main summary:focus-visible, .daily-table-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.daily-start time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-results {
+  margin-top: clamp(1.8rem, 5vw, 3rem);
+  padding: clamp(1rem, 3vw, 1.7rem);
+  border: 1px solid #47604c;
+  border-radius: 1.35rem;
+  background: var(--panel);
+}
+
+.daily-results-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem 1.6rem;
+}
+
+.daily-results-header > :first-child {
+  flex: 1 1 23rem;
+}
+
+.daily-results h2, .daily-results h3 {
+  margin: 0;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+
+.daily-results h2 {
+  font-size: clamp(1.35rem, 3.6vw, 2rem);
+}
+
+.daily-date-field label {
+  display: block;
+  margin-bottom: .35rem;
+  font-size: .88rem;
+  font-weight: 650;
+}
+
+.daily-date-field select {
+  max-width: 100%;
+  min-width: min(100%, 10.5rem);
+}
+
+.daily-status, .daily-table {
+  margin-top: 1.15rem;
+}
+
+.daily-retry {
+  margin-top: .65rem;
+}
+
+.daily-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.daily-table th, .daily-table td {
+  padding: .65rem clamp(.45rem, 2vw, .8rem);
+  border-bottom: 1px solid var(--line);
+}
+
+.daily-table thead th {
+  color: var(--muted);
+  font-size: .88rem;
+}
+
+.daily-table th:first-child {
+  text-align: start;
+}
+
+.daily-table td {
+  white-space: nowrap;
+}
+
+#daily-averages td {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.daily-individual {
+  margin-top: 1.55rem;
+}
+
+.daily-run-list {
+  display: grid;
+  gap: .5rem;
+  margin-top: .7rem;
+}
+
+.daily-run-list details {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: #1c2b22;
+}
+
+.daily-run-list summary {
+  min-height: 2.75rem;
+  padding: .65rem .85rem;
+  border-radius: inherit;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.daily-run-list summary:hover {
+  color: var(--accent);
+}
+
+.daily-table-scroll {
+  overflow-x: auto;
+  margin: 0 .5rem .5rem;
+}
+
+.daily-table-scroll .daily-table {
+  margin: 0;
+}
+
+.daily-table-scroll .daily-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.daily-challenge-seed {
+  display: block;
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 500;
+}
+
+@media (max-width: 550px) {
+  .daily-main {
+    width: calc(100% - 2rem);
+  }
+}
