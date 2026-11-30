@@ -5,6 +5,9 @@
     const strategies = globalThis.SumshiftStrategies;
     const progress = globalThis.SumshiftProgress;
     const scoreFormat = new Intl.NumberFormat();
+    const formatNumber = value => globalThis.SumshiftI18n?.number(value) ?? scoreFormat.format(value);
+    const t = (message, values = {}) => globalThis.SumshiftI18n?.t(message, values) ??
+        message.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
     const directions = new Map([
         ["arrowup", "up"], ["w", "up"],
         ["arrowdown", "down"], ["s", "down"],
@@ -66,6 +69,8 @@
     let bufferedDirection = null;
     let loadingProgress = true;
     let recommendation = null;
+    let displayedScore = state.score;
+    let lastAnnouncement = null;
 
     function stopInput() {
         cancelMotion();
@@ -79,6 +84,7 @@
     function restore(saved) {
         stopInput();
         ({ round: state, best } = normalizeProgress(saved));
+        lastAnnouncement = null;
         announcement.textContent = "";
         render();
         return { round: state, best };
@@ -96,7 +102,7 @@
     function raiseBest(value) {
         if (Number.isSafeInteger(value) && value > best) {
             best = value;
-            bestScore.textContent = scoreFormat.format(best);
+            bestScore.textContent = formatNumber(best);
         }
     }
 
@@ -107,8 +113,10 @@
         assistPreviewButton.disabled = unavailable || activeMotion !== null;
         assistMove.disabled = assistPreviewButton.disabled || remaining === 0;
         const message = strategies
-            ? remaining + (remaining === 1 ? " move left this round" : " moves left this round")
-            : "Restart the server to load strategies.";
+            ? t(remaining === 1 ? "{count} move left this round" : "{count} moves left this round", {
+                count: formatNumber(remaining),
+            })
+            : t("Restart the server to load strategies.");
         if (assistStatus.textContent !== message) {
             assistStatus.textContent = message;
         }
@@ -121,11 +129,25 @@
             const row = Math.floor(index / 4) + 1;
             const column = (index % 4) + 1;
             tile.removeAttribute("aria-hidden");
-            tile.setAttribute("aria-label", value + ", row " + row + ", column " + column);
+            tile.setAttribute("aria-label", t("{value}, row {row}, column {column}", { value, row, column }));
         } else {
             tile.setAttribute("aria-hidden", "true");
             tile.removeAttribute("aria-label");
         }
+    }
+
+    function renderScores() {
+        score.textContent = formatNumber(displayedScore);
+        bestScore.textContent = formatNumber(best);
+    }
+
+    function renderEndLabels(status, canUndo) {
+        endTitle.textContent = t(status === "won" ? "You reached 2048" : "No moves left");
+        endMessage.textContent = t(status === "won"
+            ? "Keep merging to see how far you can go."
+            : canUndo
+                ? "Undo your last move or start another round."
+                : "Start another round to try again.");
     }
 
     function render({ animateSpawn = false, mergedIndices = [], focusEnd = false } = {}) {
@@ -136,8 +158,8 @@
             tile.classList.toggle("tile--merged", mergedIndices.includes(index));
         });
 
-        score.textContent = scoreFormat.format(state.score);
-        bestScore.textContent = scoreFormat.format(best);
+        displayedScore = state.score;
+        renderScores();
         const canUndo = !state.rewindUsed && state.previous !== null;
         undo.disabled = loadingProgress || !canUndo;
         newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
@@ -149,12 +171,7 @@
         continueButton.hidden = !won;
 
         if (!endState.hidden) {
-            endTitle.textContent = won ? "You reached 2048" : "No moves left";
-            endMessage.textContent = won
-                ? "Keep merging to see how far you can go."
-                : canUndo
-                    ? "Undo your last move or start another round."
-                    : "Start another round to try again.";
+            renderEndLabels(status, canUndo);
             if (focusEnd) {
                 (won ? continueButton : playAgain).focus({ preventScroll: true });
             }
@@ -175,11 +192,17 @@
     }
 
     function announce(message) {
-        announcement.textContent = message;
+        lastAnnouncement = { message, score: state.score, moves: state.moves };
+        renderAnnouncement();
     }
 
-    function describeScore() {
-        return "Score " + scoreFormat.format(state.score) + ".";
+    function renderAnnouncement() {
+        if (lastAnnouncement) {
+            announcement.textContent = t(lastAnnouncement.message, {
+                score: formatNumber(lastAnnouncement.score),
+                moves: formatNumber(lastAnnouncement.moves),
+            });
+        }
     }
 
     function focusBoard() {
@@ -197,7 +220,7 @@
             focusEnd: !document.hidden && !isDialogOpen(),
         });
         if (engine.getStatus(state) === "playing") {
-            announce("Move " + state.moves + ". " + describeScore());
+            announce("Move {moves}. Score {score}.");
         }
     }
 
@@ -325,7 +348,7 @@
             return;
         }
         update(engine.createGame());
-        announce("New game started. " + describeScore());
+        announce("New game started. Score {score}.");
         focusBoard();
     }
 
@@ -352,7 +375,7 @@
             return;
         }
         assistPreview.hidden = true;
-        assistPreviewButton.textContent = "Preview";
+        assistPreviewButton.textContent = t("Preview");
         assistPreviewButton.setAttribute("aria-expanded", "false");
     }
 
@@ -360,15 +383,18 @@
         const direction = recommendedMove();
         const preview = direction && engine.previewMove(state.board, direction);
         assistPreview.hidden = false;
-        assistPreviewButton.textContent = "Hide preview";
+        assistPreviewButton.textContent = t("Hide preview");
         assistPreviewButton.setAttribute("aria-expanded", "true");
         assistPreviewBoard.hidden = !preview;
         assistPreviewNote.hidden = !preview;
         if (preview) {
             preview.board.forEach((value, index) => renderTile(previewTiles[index], value, index));
-            assistPreviewResult.textContent = "Slide " + direction + " · +" + scoreFormat.format(preview.points) + " merge points";
+            assistPreviewResult.textContent = t("Slide {direction} · +{points} merge points", {
+                direction: t(direction),
+                points: formatNumber(preview.points),
+            });
         } else {
-            assistPreviewResult.textContent = "No legal move to preview.";
+            assistPreviewResult.textContent = t("No legal move to preview.");
         }
     }
 
@@ -406,7 +432,7 @@
         const next = engine.rewind(state);
         if (next !== state) {
             update(next);
-            announce("Last move undone. " + describeScore());
+            announce("Last move undone. Score {score}.");
             focusBoard();
         }
     });
@@ -419,7 +445,7 @@
         if (next !== state) {
             update(next, { focusEnd: true });
             if (engine.getStatus(state) === "playing") {
-                announce("Game resumed. " + describeScore());
+                announce("Game resumed. Score {score}.");
                 focusBoard();
             }
         }
@@ -478,6 +504,21 @@
     board.addEventListener("animationend", (event) => {
         event.target.classList.remove("tile--spawned", "tile--merged");
     });
+    window.addEventListener("sumshift:language", () => {
+        // Keep the displayed tiles and animation in place while updating their labels.
+        tiles.forEach((tile, index) => renderTile(tile, Number(tile.dataset.value), index));
+        renderScores();
+        renderStrategyControls();
+        if (!endState.hidden) {
+            renderEndLabels(engine.getStatus(state), !state.rewindUsed && state.previous !== null);
+        }
+        if (assistPreview.hidden) {
+            assistPreviewButton.textContent = t("Preview");
+        } else {
+            showPreview();
+        }
+        renderAnnouncement();
+    });
     window.addEventListener("resize", finishWithoutMotion);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
@@ -490,5 +531,6 @@
         }
     });
 
+    assistPreviewButton.textContent = t("Preview");
     progress.attach({ restore, setLoading, raiseBest });
 })();

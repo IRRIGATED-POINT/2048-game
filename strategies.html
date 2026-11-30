@@ -3,12 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Learn how minimax, expectimax, and other strategies choose moves in Sumshift's 2048 puzzle.">
+  <meta name="description" data-i18n-content="guide.description" content="Learn how minimax, expectimax, and other strategies choose moves in Sumshift's 2048 puzzle.">
   <meta name="theme-color" content="#121b16">
   <link rel="icon" href="data:,">
-  <title>2048 strategy guide · Sumshift</title>
+  <title data-i18n="guide.title">2048 strategy guide · Sumshift</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="strategies.css">
+  <script src="guide-locales.js" defer></script>
+  <script src="i18n.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -17,31 +19,32 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>Sumshift</span>
       </div>
-      <a class="guide-return" href="index.html">Back to game</a>
+      <a class="guide-return" href="index.html" data-i18n="guide.back">Back to game</a>
     </div>
   </header>
 
   <main class="guide-main">
-    <h1><span>2048</span> strategy guide</h1>
-    <p class="guide-intro">See how a corner strategy, greedy search, minimax, expectimax, and Monte Carlo rollouts choose what to slide next.</p>
-    <p class="guide-intro">Choose a method in the game and select <strong>Preview</strong> to see its recommended slide before the next tile spawns. <strong>Use strategy</strong> plays the move and counts toward your three uses per round.</p>
+    <h1><span>2048</span><span class="guide-heading-text" data-i18n="guide.heading"> strategy guide</span></h1>
+    <p class="guide-intro" data-i18n="guide.intro">See how a corner strategy, greedy search, minimax, expectimax, and Monte Carlo rollouts choose what to slide next.</p>
+    <p class="guide-intro"><span data-i18n="guide.previewBefore">Choose a method in the game and select </span><strong data-i18n="guide.preview">Preview</strong><span data-i18n="guide.previewAfter"> to see its recommended slide before the next tile spawns. </span><strong data-i18n="guide.useStrategy">Use strategy</strong><span data-i18n="guide.useAfter"> plays the move and counts toward your three uses per round.</span></p>
 
-    <nav class="guide-links" aria-label="Guide sections">
-      <a href="#example">Worked example</a>
-      <a href="#corner">Corner strategy</a>
-      <a href="#greedy">Greedy</a>
-      <a href="#minimax">Minimax</a>
-      <a href="#expectimax">Expectimax</a>
-      <a href="#monte-carlo">Monte Carlo</a>
+    <nav class="guide-links" aria-label="Guide sections" data-i18n-aria-label="guide.nav">
+      <a href="#example" data-i18n="guide.workedExample">Worked example</a>
+      <a href="#corner" data-i18n="guide.cornerNav">Corner strategy</a>
+      <a href="#greedy" data-i18n="guide.greedyNav">Greedy</a>
+      <a href="#minimax" data-i18n="guide.minimax">Minimax</a>
+      <a href="#expectimax" data-i18n="guide.expectimax">Expectimax</a>
+      <a href="#monte-carlo" data-i18n="guide.monteCarlo">Monte Carlo</a>
     </nav>
 
     <section class="guide-section" id="example" aria-labelledby="example-title">
-      <h2 id="example-title">One board, different choices</h2>
+      <h2 id="example-title" data-i18n="guide.exampleHeading">One board, different choices</h2>
       <div class="guide-example">
         <figure class="guide-position">
           <div class="board-frame">
             <div class="board guide-board" role="img"
-                 aria-label="Four by four starting board. First row empty, 4, 8, empty. Second row empty, empty, empty, 4. Third row 16, 8, 4, empty. Fourth row 16, 2, empty, 2.">
+                 aria-label="Four by four starting board. First row empty, 4, 8, empty. Second row empty, empty, empty, 4. Third row 16, 8, 4, empty. Fourth row 16, 2, empty, 2."
+                 data-i18n-aria-label="guide.exampleBoard">
               <div class="tile" data-value="0"></div>
               <div class="tile" data-value="4">4</div>
               <div class="tile" data-value="8">8</div>
@@ -60,79 +63,84 @@
               <div class="tile" data-value="2">2</div>
             </div>
           </div>
-          <figcaption>Starting position for all four slides.</figcaption>
+          <figcaption data-i18n="guide.exampleCaption">Starting position for all four slides.</figcaption>
         </figure>
 
         <div class="guide-comparison">
-          <p>Slide once, see where the new tile lands, then take the legal second move that earns the most merge points. The last two columns count points from both moves.</p>
-          <div class="table-scroll" role="region" aria-label="Two-move score comparison" tabindex="0">
+          <p data-i18n="guide.comparison">Slide once, see where the new tile lands, then take the legal second move that earns the most merge points. The last two columns count points from both moves.</p>
+          <div class="table-scroll" role="region" aria-label="Two-move score comparison" data-i18n-aria-label="guide.comparisonLabel" tabindex="0">
             <table class="guide-table">
-              <caption class="sr-only">Additional merge points for each starting move</caption>
+              <caption class="sr-only" data-i18n="guide.comparisonCaption">Additional merge points for each starting move</caption>
               <thead>
-                <tr><th scope="col">First move</th><th scope="col">Immediate</th><th scope="col">Worst case</th><th scope="col">Average</th></tr>
+                <tr>
+                  <th scope="col" data-i18n="guide.firstMove">First move</th>
+                  <th scope="col" data-i18n="guide.immediate">Immediate</th>
+                  <th scope="col" data-i18n="guide.worstCase">Worst case</th>
+                  <th scope="col" data-i18n="guide.average">Average</th>
+                </tr>
               </thead>
               <tbody>
-                <tr><th scope="row">Up</th><td><strong>32</strong></td><td>32</td><td>34.45</td></tr>
-                <tr><th scope="row">Down</th><td><strong>32</strong></td><td><strong>48</strong></td><td>48.30</td></tr>
-                <tr><th scope="row">Left</th><td>4</td><td>44</td><td><strong>58.30</strong></td></tr>
-                <tr><th scope="row">Right</th><td>4</td><td>12</td><td>12.10</td></tr>
+                <tr><th scope="row" data-i18n="guide.up">Up</th><td><strong>32</strong></td><td>32</td><td data-i18n="guide.upAverage">34.45</td></tr>
+                <tr><th scope="row" data-i18n="guide.down">Down</th><td><strong>32</strong></td><td><strong>48</strong></td><td data-i18n="guide.downAverage">48.30</td></tr>
+                <tr><th scope="row" data-i18n="guide.left">Left</th><td>4</td><td>44</td><td><strong data-i18n="guide.leftAverage">58.30</strong></td></tr>
+                <tr><th scope="row" data-i18n="guide.right">Right</th><td>4</td><td>12</td><td data-i18n="guide.rightAverage">12.10</td></tr>
               </tbody>
             </table>
           </div>
-          <p>Greedy search ties Up and Down at 32 immediate points.</p>
+          <p data-i18n="guide.greedyResult">Greedy search ties Up and Down at 32 immediate points.</p>
 
           <details open>
-            <summary>Why minimax picks Down</summary>
-            <p>Down earns 32 points right away. Even the least favorable spawn leaves a second move worth 16 points, giving Down the highest worst-case total of 48.</p>
+            <summary data-i18n="guide.minimaxResultHeading">Why minimax picks Down</summary>
+            <p data-i18n="guide.minimaxResult">Down earns 32 points right away. Even the least favorable spawn leaves a second move worth 16 points, giving Down the highest worst-case total of 48.</p>
           </details>
           <details>
-            <summary>Why expectimax picks Left</summary>
-            <p>Left earns 4 points right away. The best second move earns 40, 56, or 64 more points, with probabilities 10/80, 67/80, and 3/80. The weighted total of 58.30 is the highest average.</p>
-            <p class="guide-rule"><code>4 + (10 × 40 + 67 × 56 + 3 × 64) ÷ 80 = 58.30</code></p>
+            <summary data-i18n="guide.expectimaxResultHeading">Why expectimax picks Left</summary>
+            <p data-i18n="guide.expectimaxResult">Left earns 4 points right away. The best second move earns 40, 56, or 64 more points, with probabilities 10/80, 67/80, and 3/80. The weighted total of 58.30 is the highest average.</p>
+            <p class="guide-rule"><code data-i18n="guide.expectimaxExampleFormula">4 + (10 × 40 + 67 × 56 + 3 × 64) ÷ 80 = 58.30</code></p>
           </details>
         </div>
       </div>
     </section>
 
     <section class="guide-section" aria-labelledby="methods-title">
-      <h2 id="methods-title">How the methods work</h2>
+      <h2 id="methods-title" data-i18n="guide.methods">How the methods work</h2>
       <div class="guide-methods">
         <article class="guide-method" id="corner">
-          <h3>Corner and snake</h3>
-          <p>Choose a corner for your highest tile, then arrange smaller tiles along a path that runs across one row and back along the next. Favor slides that keep the large tile anchored and bring matching tiles together.</p>
-          <p>This is easy to use while playing by hand. If the board is filling up, check which slide opens space before committing to the corner.</p>
+          <h3 data-i18n="guide.cornerHeading">Corner and snake</h3>
+          <p data-i18n="guide.cornerMethod">Choose a corner for your highest tile, then arrange smaller tiles along a path that runs across one row and back along the next. Favor slides that keep the large tile anchored and bring matching tiles together.</p>
+          <p data-i18n="guide.cornerTradeoff">This is easy to use while playing by hand. If the board is filling up, check which slide opens space before committing to the corner.</p>
         </article>
         <article class="guide-method" id="greedy">
-          <h3>Greedy search</h3>
-          <p>Try each legal slide and compare the results before a new tile spawns. The simplest rule picks whichever move earns the most merge points immediately.</p>
-          <p>A board-based version can also reward empty squares or neighboring matches. A one-move search is fast, but a good-looking slide can leave fewer options on the next turn.</p>
+          <h3 data-i18n="guide.greedyHeading">Greedy search</h3>
+          <p data-i18n="guide.greedyMethod">Try each legal slide and compare the results before a new tile spawns. The simplest rule picks whichever move earns the most merge points immediately.</p>
+          <p data-i18n="guide.greedyTradeoff">A board-based version can also reward empty squares or neighboring matches. A one-move search is fast, but a good-looking slide can leave fewer options on the next turn.</p>
         </article>
         <article class="guide-method" id="minimax">
-          <h3>Minimax</h3>
-          <p>Alternate between choosing your best legal slide and assuming the spawn will be the worst legal placement of a 2 or a 4. Choose the move with the best result under that assumption.</p>
-          <p class="guide-rule"><code>Move value = merge points + lowest future value</code></p>
-          <p>This favors moves that hold up even after an unlucky spawn. Treating every possible spawn as a worst-case threat makes it conservative.</p>
+          <h3 data-i18n="guide.minimax">Minimax</h3>
+          <p data-i18n="guide.minimaxMethod">Alternate between choosing your best legal slide and assuming the spawn will be the worst legal placement of a 2 or a 4. Choose the move with the best result under that assumption.</p>
+          <p class="guide-rule"><code data-i18n="guide.minimaxFormula">Move value = merge points + lowest future value</code></p>
+          <p data-i18n="guide.minimaxTradeoff">This favors moves that hold up even after an unlucky spawn. Treating every possible spawn as a worst-case threat makes it conservative.</p>
         </article>
         <article class="guide-method" id="expectimax">
-          <h3>Expectimax</h3>
-          <p>Try each legal slide and average its possible spawn outcomes by probability. With <var>E</var> empty cells, a 2 in a particular cell has probability 0.9/<var>E</var> and a 4 has probability 0.1/<var>E</var>.</p>
-          <p class="guide-rule"><code>Move value = merge points + weighted average of future values</code></p>
-          <p>Choose the move with the highest expected value. For deeper searches, stop after a set number of turns and estimate the remaining board value using features such as free space.</p>
+          <h3 data-i18n="guide.expectimax">Expectimax</h3>
+          <p data-i18n="guide.expectimaxMethod">Try each legal slide and average its possible spawn outcomes by probability. With E empty cells, a 2 in a particular cell has probability 0.9/E and a 4 has probability 0.1/E.</p>
+          <p class="guide-rule"><code data-i18n="guide.expectimaxFormula">Move value = merge points + weighted average of future values</code></p>
+          <p data-i18n="guide.expectimaxTradeoff">Choose the move with the highest expected value. For deeper searches, stop after a set number of turns and estimate the remaining board value using features such as free space.</p>
         </article>
         <article class="guide-method guide-method--wide" id="monte-carlo">
-          <h3>Monte Carlo rollouts</h3>
-          <p>For each legal first slide, simulate many short games. Sample spawns using the normal game probabilities and pick later slides with a simple rule or at random. Compare the average points earned by each first move.</p>
-          <p>More trials make the estimate steadier. The quality of the estimate also depends on how the simulated player chooses its later moves.</p>
+          <h3 data-i18n="guide.monteCarloHeading">Monte Carlo rollouts</h3>
+          <p data-i18n="guide.monteCarloMethod">For each legal first slide, simulate many short games. Sample spawns using the normal game probabilities and pick later slides with a simple rule or at random. Compare the average points earned by each first move.</p>
+          <p data-i18n="guide.monteCarloTradeoff">More trials make the estimate steadier. The quality of the estimate also depends on how the simulated player chooses its later moves.</p>
         </article>
       </div>
     </section>
 
     <section class="guide-section guide-resources" aria-labelledby="reading-title">
-      <h2 id="reading-title">Further reading</h2>
+      <h2 id="reading-title" data-i18n="guide.reading">Further reading</h2>
       <ul>
-        <li>Search trees with minimizing and chance nodes. <a href="https://inst.eecs.berkeley.edu/~cs188/textbook/games/minimax.html">UC Berkeley on minimax</a> and <a href="https://inst.eecs.berkeley.edu/~cs188/textbook/games/expectimax.html">UC Berkeley on expectimax</a></li>
-        <li>Two early implementations for 2048. <a href="https://github.com/ovolve/2048-AI">Minimax with alpha–beta pruning</a> and <a href="https://github.com/nneonneo/2048-ai">Robert Xiao’s expectimax solver</a></li>
-        <li>Experiments with sampled search in 2048. <a href="https://www.cse.unr.edu/~sushil/pubs/newestPapers/aux/paper_106.pdf">An Investigation into 2048 AI Strategies</a></li>
+        <li><span data-i18n="guide.treeReading">Search trees with minimizing and chance nodes. </span><a href="https://inst.eecs.berkeley.edu/~cs188/textbook/games/minimax.html" data-i18n="guide.berkeleyMinimax">UC Berkeley on minimax</a><span data-i18n="guide.readingAnd"> and </span><a href="https://inst.eecs.berkeley.edu/~cs188/textbook/games/expectimax.html" data-i18n="guide.berkeleyExpectimax">UC Berkeley on expectimax</a></li>
+        <li><span data-i18n="guide.solverReading">Two early implementations for 2048. </span><a href="https://github.com/ovolve/2048-AI" data-i18n="guide.minimaxSolver">Minimax with alpha–beta pruning</a><span data-i18n="guide.readingAnd"> and </span><a href="https://github.com/nneonneo/2048-ai" data-i18n="guide.expectimaxSolver">Robert Xiao’s expectimax solver</a></li>
+        <li><span data-i18n="guide.monteCarloReading">Experiments with sampled search in 2048. </span><a href="https://www.cse.unr.edu/~sushil/pubs/newestPapers/aux/paper_106.pdf" data-i18n="guide.monteCarloPaper">An Investigation into 2048 AI Strategies</a></li>
       </ul>
     </section>
   </main>

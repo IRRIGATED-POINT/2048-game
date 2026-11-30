@@ -17,6 +17,10 @@
   letter-spacing: inherit;
 }
 
+.guide-main h1 .guide-heading-text {
+  color: inherit;
+}
+
 .guide-main h2 {
   font-size: clamp(1.55rem, 3.2vw, 2.2rem);
   letter-spacing: -.045em;

@@ -7,6 +7,7 @@
     let game;
     let selectedUsername;
     let active = null;
+    let statusMessage = "";
 
     function read(key) {
         try {
@@ -28,9 +29,14 @@
         return read(guestKey) ?? {};
     }
 
+    function renderStatus() {
+        status.textContent = statusMessage ? globalThis.SumshiftI18n?.t(statusMessage) ?? statusMessage : "";
+        status.hidden = !statusMessage;
+    }
+
     function showStatus(message) {
-        status.textContent = message;
-        status.hidden = !message;
+        statusMessage = message;
+        renderStatus();
     }
 
     function validRevision(revision) {
@@ -242,6 +248,7 @@
     }
 
     window.addEventListener("online", () => void flush());
+    window.addEventListener("sumshift:language", renderStatus);
     globalThis.SumshiftProgress = {
         loadGuest,
         attach(handlers) {

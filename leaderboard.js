@@ -14,11 +14,25 @@
     const pageLabel = document.getElementById("leaderboard-page");
     const retry = document.getElementById("leaderboard-retry");
     const numberFormat = new Intl.NumberFormat();
+    const formatNumber = value => globalThis.SumshiftI18n?.number(value) ?? numberFormat.format(value);
+    const t = (message, values = {}) => globalThis.SumshiftI18n?.t(message, values) ??
+        message.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
 
     let currentPage = 0;
+    let pagePlayers = [];
     let hasMore = false;
     let failedPage = null;
     let currentRequest = null;
+    let statusMessage = "";
+
+    function renderStatus() {
+        status.textContent = statusMessage ? t(statusMessage) : "";
+    }
+
+    function showStatus(message) {
+        statusMessage = message;
+        renderStatus();
+    }
 
     function cancelRequest() {
         currentRequest?.abort();
@@ -48,10 +62,17 @@
         username.scope = "row";
         row.append(username);
         const best = row.insertCell();
-        rank.textContent = numberFormat.format(player.rank);
+        rank.textContent = formatNumber(player.rank);
         username.textContent = player.username;
-        best.textContent = numberFormat.format(player.best);
+        best.textContent = formatNumber(player.best);
         return row;
+    }
+
+    function renderPage() {
+        if (currentPage) {
+            pageLabel.textContent = t("Page {page}", { page: formatNumber(currentPage) });
+            players.replaceChildren(...pagePlayers.map(playerRow));
+        }
     }
 
     async function loadPage(page) {
@@ -61,7 +82,7 @@
         const request = new AbortController();
         currentRequest = request;
         const timeout = setTimeout(() => request.abort(), 5000);
-        status.textContent = "Loading scores…";
+        showStatus("Loading scores…");
         updateControls();
 
         try {
@@ -85,22 +106,22 @@
 
             const moveFocus = document.activeElement === retry;
             currentPage = page;
+            pagePlayers = data.players;
             hasMore = data.hasMore;
             failedPage = null;
-            pageLabel.textContent = "Page " + numberFormat.format(page);
             results.scrollTop = 0;
-            players.replaceChildren(...data.players.map(playerRow));
-            results.hidden = data.players.length === 0;
-            status.textContent = data.players.length ? "" : page === 1
+            renderPage();
+            results.hidden = pagePlayers.length === 0;
+            showStatus(pagePlayers.length ? "" : page === 1
                 ? "No saved scores yet. Sign in and play to add yours."
-                : "No saved scores on this page.";
+                : "No saved scores on this page.");
             if (moveFocus) {
                 (results.hidden ? close : results).focus();
             }
         } catch {
             if (currentRequest === request && dialog.open) {
                 failedPage = page;
-                status.textContent = "Couldn’t load the leaderboard.";
+                showStatus("Couldn’t load the leaderboard.");
             }
         } finally {
             clearTimeout(timeout);
@@ -114,11 +135,12 @@
     open.addEventListener("click", () => {
         cancelRequest();
         currentPage = 0;
+        pagePlayers = [];
         hasMore = false;
         failedPage = null;
         results.hidden = true;
         players.replaceChildren();
-        status.textContent = "";
+        showStatus("");
         updateControls();
 
         const canFetch = location.protocol === "http:" || location.protocol === "https:";
@@ -149,5 +171,9 @@
         if (failedPage !== null) {
             void loadPage(failedPage);
         }
+    });
+    window.addEventListener("sumshift:language", () => {
+        renderStatus();
+        renderPage();
     });
 })();

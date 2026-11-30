@@ -22,6 +22,8 @@
     const switchButton = document.getElementById("account-switch-button");
     const announcement = document.getElementById("account-announcement");
     const progress = globalThis.SumshiftProgress;
+    const t = (message, values = {}) => globalThis.SumshiftI18n?.t(message, values) ??
+        message.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
 
     const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{2,23}$/;
     const canUseServer = location.protocol === "http:" || location.protocol === "https:";
@@ -29,15 +31,19 @@
     let user = null;
     let registering = false;
     let busy = false;
+    let errorMessage = "";
+    let lastSignedIn;
 
     function render() {
         const ready = readiness === "ready";
         const showForm = ready && !user;
-        const label = registering ? "Create account" : "Sign in";
+        const label = t(registering ? "Create account" : "Sign in");
 
-        accountButton.textContent = user ? user.username : "Sign in";
-        accountButton.setAttribute("aria-label", user ? "Account for " + user.username : "Sign in or create an account");
-        title.textContent = showForm ? label : user ? "Your account" : "Accounts";
+        accountButton.textContent = user ? user.username : t("Sign in");
+        accountButton.setAttribute("aria-label", user
+            ? t("Account for {username}", { username: user.username })
+            : t("Sign in or create an account"));
+        title.textContent = showForm ? label : t(user ? "Your account" : "Accounts");
         checking.hidden = readiness !== "checking";
         unavailable.hidden = readiness !== "unavailable";
         signedIn.hidden = !ready || !user;
@@ -54,20 +60,33 @@
             username.removeAttribute("aria-describedby");
             password.removeAttribute("aria-describedby");
         }
-        switchLabel.textContent = registering ? "Have an account?" : "New to Sumshift?";
-        switchButton.textContent = registering ? "Sign in" : "Create an account";
-        submit.textContent = busy ? "Please wait…" : label;
-        signOut.textContent = busy ? "Signing out…" : "Sign out";
+        switchLabel.textContent = t(registering ? "Have an account?" : "New to Sumshift?");
+        switchButton.textContent = t(registering ? "Sign in" : "Create an account");
+        submit.textContent = busy ? t("Please wait…") : label;
+        signOut.textContent = t(busy ? "Signing out…" : "Sign out");
         submit.disabled = signOut.disabled = switchButton.disabled = busy;
+    }
+
+    function renderError() {
+        error.textContent = errorMessage ? t(errorMessage) : "";
     }
 
     function showError(message = "", field) {
         username.removeAttribute("aria-invalid");
         password.removeAttribute("aria-invalid");
-        error.textContent = message;
+        errorMessage = message;
+        renderError();
         if (field) {
             field.setAttribute("aria-invalid", "true");
             field.focus();
+        }
+    }
+
+    function renderAnnouncement() {
+        if (lastSignedIn !== undefined) {
+            announcement.textContent = lastSignedIn
+                ? t("Signed in as {username}.", { username: lastSignedIn })
+                : t("Signed out.");
         }
     }
 
@@ -135,7 +154,8 @@
             user = result.user;
             void progress.setAccount(user?.username ?? null);
             form.reset();
-            announcement.textContent = user ? "Signed in as " + user.username + "." : "Signed out.";
+            lastSignedIn = user?.username ?? null;
+            renderAnnouncement();
             if (dialog.open) {
                 dialog.close();
             }
@@ -199,6 +219,12 @@
         if (!busy && user) {
             submitAccount("/api/logout", {});
         }
+    });
+
+    window.addEventListener("sumshift:language", () => {
+        render();
+        renderError();
+        renderAnnouncement();
     });
 
     if (canUseServer) {
