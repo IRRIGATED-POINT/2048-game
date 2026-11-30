@@ -259,6 +259,70 @@ h1 span {
   outline-offset: 4px;
 }
 
+.strategy-assist {
+  margin-top: .9rem;
+  padding: .7rem .75rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.strategy-assist-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .2rem .5rem;
+  margin-bottom: .42rem;
+}
+
+.strategy-assist-label label {
+  font-size: .94rem;
+  font-weight: 700;
+}
+
+#assist-status {
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.4;
+}
+
+.strategy-assist-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .45rem;
+}
+
+.strategy-assist-controls select {
+  min-width: 0;
+  appearance: none;
+  padding: .55rem 1.55rem .55rem .6rem;
+  border: 1px solid #4b6150;
+  border-radius: .55rem;
+  color: #eef3e8;
+  background:
+    linear-gradient(45deg, transparent 50%, #becbbe 50%) right .86rem center / .28rem .28rem no-repeat,
+    linear-gradient(135deg, #becbbe 50%, transparent 50%) right .59rem center / .28rem .28rem no-repeat,
+    #142019;
+  font: inherit;
+}
+
+.strategy-assist-controls select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.strategy-assist-controls select:disabled {
+  opacity: .65;
+}
+
+.strategy-assist-controls .button {
+  min-height: 2.75rem;
+  padding-inline: clamp(.5rem, 1.2vw, .85rem);
+  font-size: .9rem;
+  white-space: nowrap;
+}
+
 .button {
   min-height: 2.9rem;
   border: 1px solid transparent;

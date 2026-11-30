@@ -30,6 +30,7 @@ USERNAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,23}")
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 MAX_SAFE_INTEGER = 2**53 - 1
 LEADERBOARD_PAGE_SIZE = 25
+ASSIST_LIMIT = 3
 STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
@@ -38,6 +39,7 @@ STATIC_FILES = {
     "/strategies.css": ("strategies.css", "text/css"),
     "/styles.css": ("styles.css", "text/css"),
     "/game-engine.js": ("game-engine.js", "text/javascript"),
+    "/strategies-engine.js": ("strategies-engine.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/auth.js": ("auth.js", "text/javascript"),
     "/progress.js": ("progress.js", "text/javascript"),
@@ -112,6 +114,9 @@ def game_progress(value):
     rewind_used = round_state.get("rewindUsed")
     if not isinstance(rewind_used, bool) or not {"lastSpawn", "previous"} <= round_state.keys():
         return None
+    assists_used = round_state.get("assistsUsed", 0)
+    if not is_game_count(assists_used) or assists_used > ASSIST_LIMIT:
+        return None
     last_spawn = round_state["lastSpawn"]
     if last_spawn is not None and not (
         is_game_count(last_spawn) and last_spawn < 16 and snapshot["board"][last_spawn] in (2, 4)
@@ -127,7 +132,13 @@ def game_progress(value):
         ):
             return None
     return {
-        "round": {**snapshot, "rewindUsed": rewind_used, "previous": previous, "lastSpawn": last_spawn},
+        "round": {
+            **snapshot,
+            "rewindUsed": rewind_used,
+            "previous": previous,
+            "lastSpawn": last_spawn,
+            "assistsUsed": assists_used,
+        },
         "best": best,
     }
 

@@ -4,6 +4,7 @@
   const SIZE = 4;
   const CELL_COUNT = SIZE * SIZE;
   const GOAL = 2048;
+  const ASSIST_LIMIT = 3;
   const positions = new Map([
     ['up', (line, offset) => offset * SIZE + line],
     ['down', (line, offset) => (SIZE - 1 - offset) * SIZE + line],
@@ -32,6 +33,7 @@
       board,
       score: 0,
       moves: 0,
+      assistsUsed: 0,
       rewindUsed: false,
       previous: null,
       goalAcknowledged: false,
@@ -39,10 +41,12 @@
     };
   }
 
-  function slide(board, position) {
+  function slide(board, direction, captureEffects = false) {
+    const position = positions.get(direction);
+    if (!position) return null;
+
     const result = Array(CELL_COUNT).fill(0);
-    const movements = [];
-    const mergedIndices = [];
+    const effects = captureEffects ? { movements: [], mergedIndices: [] } : null;
     let points = 0;
 
     for (let line = 0; line < SIZE; line += 1) {
@@ -58,12 +62,12 @@
         const tile = tiles[index];
         const following = tiles[index + 1];
         const to = position(line, writeOffset);
-        movements.push({ from: tile.from, to, value: tile.value });
+        effects?.movements.push({ from: tile.from, to, value: tile.value });
 
         let value = tile.value;
         if (value === following?.value) {
-          movements.push({ from: following.from, to, value: following.value });
-          mergedIndices.push(to);
+          effects?.movements.push({ from: following.from, to, value: following.value });
+          effects?.mergedIndices.push(to);
           value *= 2;
           points += value;
           index += 1;
@@ -73,7 +77,16 @@
       }
     }
 
-    return { board: result, points, movements, mergedIndices };
+    if (result.every((value, index) => value === board[index])) return null;
+    return { board: result, points, ...effects };
+  }
+
+  function previewMove(board, direction) {
+    return slide(board, direction);
+  }
+
+  function assistsRemaining(state) {
+    return ASSIST_LIMIT - (state.assistsUsed ?? 0);
   }
 
   function getStatus({ board, goalAcknowledged }) {
@@ -93,17 +106,12 @@
     return 'lost';
   }
 
-  function moveWithEffects(state, direction, random = Math.random) {
-    const position = positions.get(direction);
-    if (!position || getStatus(state) !== 'playing') {
-      return { state, movements: [], mergedIndices: [] };
-    }
+  function moveWithEffects(state, direction, random = Math.random, assisted = false) {
+    const canMove = (!assisted || assistsRemaining(state) > 0) && getStatus(state) === 'playing';
+    const result = canMove ? slide(state.board, direction, true) : null;
+    if (!result) return { state, movements: [], mergedIndices: [] };
 
-    const { board, points, movements, mergedIndices } = slide(state.board, position);
-    if (board.every((value, index) => value === state.board[index])) {
-      return { state, movements: [], mergedIndices: [] };
-    }
-
+    const { board, points, movements, mergedIndices } = result;
     const lastSpawn = spawnTile(board, random);
     const previous = state.rewindUsed ? null : {
       board: state.board,
@@ -116,6 +124,7 @@
       board,
       score: state.score + points,
       moves: state.moves + 1,
+      assistsUsed: (state.assistsUsed ?? 0) + (assisted ? 1 : 0),
       rewindUsed: state.rewindUsed,
       previous,
       goalAcknowledged: state.goalAcknowledged,
@@ -133,6 +142,7 @@
 
     return {
       ...state.previous,
+      assistsUsed: state.assistsUsed ?? 0,
       rewindUsed: true,
       previous: null,
       lastSpawn: null,
@@ -141,7 +151,7 @@
 
   function continueGame(state) {
     if (getStatus(state) !== 'won') return state;
-    return { ...state, goalAcknowledged: true, lastSpawn: null };
+    return { ...state, assistsUsed: state.assistsUsed ?? 0, goalAcknowledged: true, lastSpawn: null };
   }
 
   function isTile(value) {
@@ -170,6 +180,9 @@
 
   function isValidState(value) {
     if (!isSnapshot(value) || typeof value.rewindUsed !== 'boolean') return false;
+    if (value.assistsUsed !== undefined && (!isCount(value.assistsUsed) || value.assistsUsed > ASSIST_LIMIT)) {
+      return false;
+    }
 
     const { lastSpawn, previous } = value;
     const validSpawn = lastSpawn === null || (
@@ -189,6 +202,8 @@
     createGame,
     move,
     moveWithEffects,
+    previewMove,
+    assistsRemaining,
     rewind,
     continueGame,
     getStatus,

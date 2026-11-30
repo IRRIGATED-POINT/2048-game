@@ -17,5 +17,6 @@ Accounts, sessions, and saved games are stored in `instance/sumshift.sqlite3`. S
 Select **Leaderboard** to see the highest saved account scores on the server. Players with the same best score share a rank.
 
 Open **Strategy guide** from the game to compare approaches to choosing moves in 2048.
+Choose an algorithm and select **Use strategy** to let it play the next move. Each round allows three strategy moves. Undo moves the tiles back and keeps the strategy use counted.
 
 Use `--port` to choose another local port or `--db` to choose a database file. For guest play, you can also open `index.html` directly.

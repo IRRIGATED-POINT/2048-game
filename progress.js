@@ -62,7 +62,8 @@
 
     function sameRound(left, right) {
         return sameSnapshot(left, right) && sameSnapshot(left.previous, right.previous) &&
-            left.rewindUsed === right.rewindUsed && left.lastSpawn === right.lastSpawn;
+            left.rewindUsed === right.rewindUsed && left.lastSpawn === right.lastSpawn &&
+            (left.assistsUsed ?? 0) === (right.assistsUsed ?? 0);
     }
 
     function confirmsSentRound(revision, sent, saved) {

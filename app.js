@@ -2,6 +2,7 @@
     "use strict";
 
     const engine = globalThis.SumshiftEngine;
+    const strategies = globalThis.SumshiftStrategies;
     const progress = globalThis.SumshiftProgress;
     const scoreFormat = new Intl.NumberFormat();
     const directions = new Map([
@@ -20,6 +21,9 @@
     const bestScore = document.getElementById("best");
     const newGame = document.getElementById("new-game");
     const undo = document.getElementById("undo");
+    const assistStrategy = document.getElementById("assist-strategy");
+    const assistMove = document.getElementById("assist-move");
+    const assistStatus = document.getElementById("assist-status");
     const help = document.getElementById("help");
     const helpDialog = document.getElementById("help-dialog");
     const helpClose = document.getElementById("help-close");
@@ -83,6 +87,19 @@
         }
     }
 
+    function renderStrategyControls(status = engine.getStatus(state)) {
+        const remaining = engine.assistsRemaining(state);
+        const unavailable = !strategies || loadingProgress || status !== "playing" || remaining === 0;
+        assistStrategy.disabled = unavailable;
+        assistMove.disabled = unavailable || activeMotion !== null;
+        const message = strategies
+            ? remaining + (remaining === 1 ? " move left this round" : " moves left this round")
+            : "Restart the server to load strategies.";
+        if (assistStatus.textContent !== message) {
+            assistStatus.textContent = message;
+        }
+    }
+
     function render({ animateSpawn = false, mergedIndices = [], focusEnd = false } = {}) {
         state.board.forEach((value, index) => {
             const tile = tiles[index];
@@ -108,6 +125,7 @@
         newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
 
         const status = engine.getStatus(state);
+        renderStrategyControls(status);
         const won = status === "won";
         endState.hidden = status === "playing";
         continueButton.hidden = !won;
@@ -180,6 +198,7 @@
             activeMotion = null;
             clearTimeout(motion.settleTimer);
             removeSlide(motion);
+            renderStrategyControls();
         }
     }
 
@@ -204,6 +223,7 @@
                 return;
             }
             activeMotion = null;
+            renderStrategyControls();
             const direction = bufferedDirection;
             bufferedDirection = null;
             if (direction) {
@@ -252,21 +272,24 @@
         );
         const motion = { layer, animations, mergedIndices, settleTimer: null };
         activeMotion = motion;
+        renderStrategyControls();
         Promise.allSettled(animations.map(animation => animation.finished)).then(() => settleSlide(motion));
     }
 
-    function move(direction) {
+    function move(direction, assisted = false) {
         if (loadingProgress || isDialogOpen() || engine.getStatus(state) !== "playing") {
-            return;
+            return false;
         }
         if (activeMotion) {
-            bufferedDirection = direction;
-            return;
+            if (!assisted) {
+                bufferedDirection = direction;
+            }
+            return false;
         }
 
-        const effects = engine.moveWithEffects(state, direction);
+        const effects = engine.moveWithEffects(state, direction, Math.random, assisted);
         if (effects.state === state) {
-            return;
+            return false;
         }
         setState(effects.state);
         const animate = !motionPreference.matches && !document.hidden;
@@ -275,6 +298,7 @@
         } else {
             showMove(effects.mergedIndices, animate);
         }
+        return true;
     }
 
     function startNewGame() {
@@ -288,6 +312,16 @@
 
     newGame.addEventListener("click", startNewGame);
     playAgain.addEventListener("click", startNewGame);
+
+    assistMove.addEventListener("click", () => {
+        if (assistMove.disabled || isDialogOpen()) {
+            return;
+        }
+        const direction = strategies.chooseMove(state.board, assistStrategy.value);
+        if (direction && move(direction, true) && engine.getStatus(state) === "playing") {
+            focusBoard();
+        }
+    });
 
     undo.addEventListener("click", () => {
         if (loadingProgress) {
@@ -322,7 +356,8 @@
     helpClose.addEventListener("click", () => helpDialog.close());
 
     document.addEventListener("keydown", (event) => {
-        if (loadingProgress || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isDialogOpen()) {
+        if (loadingProgress || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+            event.target === assistStrategy || isDialogOpen()) {
             return;
         }
         const direction = directions.get(event.key.toLowerCase());

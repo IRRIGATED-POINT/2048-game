@@ -9,6 +9,7 @@
   <title>Sumshift · 2048 puzzle</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="game-engine.js"></script>
+  <script defer src="strategies-engine.js"></script>
   <script defer src="progress.js"></script>
   <script defer src="app.js"></script>
   <script defer src="auth.js"></script>
@@ -53,6 +54,23 @@
       <div class="game-actions">
         <button class="button button-primary" id="new-game" type="button">New game</button>
         <button class="button button-secondary" id="undo" type="button" disabled>Undo</button>
+      </div>
+      <div class="strategy-assist">
+        <div class="strategy-assist-label">
+          <label for="assist-strategy">Strategy</label>
+          <p id="assist-status" aria-live="polite">3 moves left this round</p>
+        </div>
+        <div class="strategy-assist-controls">
+          <select id="assist-strategy" disabled>
+            <option value="corner">Corner and snake</option>
+            <option value="greedy">Greedy search</option>
+            <option value="minimax">Minimax</option>
+            <option value="expectimax" selected>Expectimax</option>
+            <option value="monte-carlo">Monte Carlo</option>
+          </select>
+          <button class="button button-secondary" id="assist-move" type="button"
+                  aria-describedby="assist-status" disabled>Use strategy</button>
+        </div>
       </div>
       <p class="progress-status" id="progress-status" hidden></p>
       <a class="strategy-link" href="strategies.html">Strategy guide</a>
