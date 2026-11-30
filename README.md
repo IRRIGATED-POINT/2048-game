@@ -1,34 +1,84 @@
-# Sumshift
+# 2048 Game
 
-Slide matching tiles together until you reach 2048. Move with the arrow keys, WASD, or a swipe.
+Sumshift is a browser game about sliding and merging tiles to reach 2048. Play a regular game, try a move suggested by one of five algorithms, or play the Daily Challenge on the same starting board as everyone else. The challenge page also shows how the algorithms scored on the day's seeds.
 
 ## Run locally
 
-From the workspace directory, start the game with Python 3.10 or later.
+Use Python 3.10 or later to run the web server. To generate the Daily Challenge simulation results, make Node.js available as `node` on your `PATH`. The game uses plain HTML, CSS, and JavaScript, and the server uses Python's standard library and SQLite.
 
 ```sh
+git clone https://github.com/IRRIGATED-POINT/2048-game.git
+cd 2048-game
 python server.py
 ```
 
-Open [Sumshift on localhost](http://127.0.0.1:8000/). Select **Sign in**, then **Create an account** to choose a username and password. You can sign out from the account menu and sign back in with the same credentials.
+The server listens on the local loopback interface at port 8000 by default. Press `Ctrl+C` in the server terminal to stop it. [Open the local game](http://127.0.0.1:8000/)
 
-Open **Settings** to select English, Simplified Chinese, Spanish, French, or Japanese. The browser remembers your choice for the game and strategy guide.
+You can also open `index.html` directly for guest play. Use the server address to access accounts, the leaderboard, and the Daily Challenge.
 
-Under **Movement keys** in **Settings**, choose arrow keys, WASD, both, or **Custom**. To set a custom key, select the key beside a direction and press the new key. The browser remembers your controls, and you can still swipe to move.
+| Option | Purpose |
+| --- | --- |
+| `--port 8001` | Serve the game on a different local port. |
+| `--db example.sqlite3` | Use a different SQLite file. The default is `instance/sumshift.sqlite3`. |
+| `--node "/path/to/node"` | Point the Daily Challenge worker at a specific Node.js executable. Use the full path to `node.exe` on Windows. |
 
-Accounts, sessions, and saved games are stored in `instance/sumshift.sqlite3`. Sign in to resume your board, score, best score, and available undo from another browser using the same server. Each account has its own save. Guest progress is saved in the current browser.
+## Play a round
 
-Select **Leaderboard** to see the highest saved account scores on the server. Players with the same best score share a rank.
+The 4×4 board starts with two tiles. A move slides every tile in one direction. When two matching tiles meet, they merge. Each tile can merge once per move, and each merge adds the new tile's value to your score. After a move changes the board, an empty square receives a new tile. It is a 2 with 90% probability and a 4 otherwise.
 
-Open **Strategy guide** from the game to compare approaches to choosing moves in 2048.
-Choose an algorithm and select **Preview** to see its recommended slide and the resulting board before the next tile spawns. Previewing is free. **Use strategy** plays the recommended move and spends one of three uses per round. Undo moves the tiles back and keeps the strategy use counted.
+When you reach 2048, choose **Keep playing** to go for a higher score. The round ends when the board has no legal moves. You can undo one move per round. Undo restores the earlier board and score, while your best score and spent strategy moves stay recorded.
+
+Arrow keys and WASD both work by default, and you can swipe on the board. Under **Settings → Movement keys**, you can choose either preset, keep both, or choose **Custom**. To assign a key, select the current key beside a direction and press the replacement. Use a different key for each direction. Slide and merge animations respect your reduced-motion preference.
+
+The browser remembers both your controls and your language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.
+
+## Accounts and scores
+
+Select **Sign in**, then **Create an account** to choose a username and password. Guests can resume a regular game in the same browser. Signing in saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.
+
+The **Leaderboard** ranks players on that server by their saved regular-game best scores. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
+
+## Strategy guide and assists
+
+Open the **Strategy guide** for a worked example of how the five algorithms choose a move. In the game, pick an algorithm from the **Strategy** menu, then use **Preview** to see its suggested direction, merge points, and resulting board before the next tile appears. Use preview as often as you like. **Use strategy** applies the move and spends one of three assists available per round.
+
+| Strategy | How it chooses a move |
+| --- | --- |
+| Corner and snake | Favors keeping the highest tile in a corner and arranging larger tiles early along a winding path from that corner. |
+| Greedy search | Chooses the legal move with the most immediate merge points. |
+| Minimax | Adds the current merge points to the best follow-up available after the worst possible next tile spawn. |
+| Expectimax | Adds the current merge points to the expected value of the best follow-up, weighted by possible spawn locations and tile values. |
+| Monte Carlo | Estimates the points from each legal move using 24 random continuations of up to seven moves, including the candidate move. |
 
 ## Daily Challenge
 
-Open **Daily Challenge** to play the shared board for the current UTC date or view an earlier day's saved simulation results. Restarting the challenge uses the same seed. Challenge progress is saved in the current browser, separately from regular games.
+Open **Daily Challenge** and select **Play today’s challenge**. A new seed takes effect at midnight UTC. Players who make the same moves on a given date get the same tile spawns. Restarting the challenge returns to the same opening board.
 
-The server runs five games per strategy in the background when it starts and finds today's results missing, or when a new UTC day starts. All five strategies use the same five seeds, including the player seed. The server saves each game's score, moves, and largest tile, plus each strategy's average score, in the SQLite database. Opening the results page reads those saved results.
+The server checks for the current date's results at startup and at the UTC date change. When a report is needed, it runs the five strategies on the same five seeds, for 25 games total. The first seed is the one used by players. Simulation games keep going past 2048 until there are no legal moves. For each game, the server saves its seed, score, move count, and largest tile, along with each strategy's average score. The results view reads those records from SQLite and lets you select a date with saved results. When the server comes back online, it generates the current day's missing report.
 
-The simulation worker needs `node` on the server's `PATH`. If Node.js is installed elsewhere, start the server with `python server.py --node /path/to/node`. With the server offline, new results are generated for the current day when it starts again.
+To reproduce a batch independently, pass its challenge seed to the Node.js runner. The command prints the report as JSON.
 
-Use `--port` to choose another local port or `--db` to choose a database file. For guest play, you can also open `index.html` directly.
+```sh
+node daily-simulate.js 2667729075
+```
+
+## How the project is organized
+
+| Source | Role |
+| --- | --- |
+| [index.html](index.html), [styles.css](styles.css), [app.js](app.js) | Game page, controls, board animation, and strategy preview. |
+| [game-engine.js](game-engine.js), [strategies-engine.js](strategies-engine.js) | Shared rules for moves, merges, spawns, and scoring, plus the five strategy implementations. Browser play and the simulator use these same engines. |
+| [strategies.html](strategies.html), [i18n.js](i18n.js), `*-locales.js` | Strategy walkthrough, language settings, and translations. |
+| [auth.js](auth.js), [progress.js](progress.js), [leaderboard.js](leaderboard.js) | Account dialogs, guest and account saves, and the leaderboard display. |
+| [daily.html](daily.html), [daily-page.js](daily-page.js), [daily-random.js](daily-random.js) | Challenge and archive page, saved results display, and the seeded random streams shared with the simulator. |
+| [server.py](server.py), [daily.py](daily.py), [daily-simulate.js](daily-simulate.js) | Local HTTP and SQLite services, daily scheduling, and the Node.js simulation worker. |
+
+The Python server delivers the game at `/`, the guide at `/strategies`, and the challenge at `/daily`. It stores accounts, sessions, regular-game saves, and completed simulation reports in SQLite. Browser storage holds preferences, guest games, and Daily Challenge saves. The `instance/` directory is ignored by Git.
+
+| JSON endpoint | Purpose |
+| --- | --- |
+| `GET /api/session` | Read the current sign-in state. |
+| `POST /api/register`, `POST /api/login`, `POST /api/logout` | Manage accounts and sessions. |
+| `GET /api/progress`, `POST /api/progress` | Read or update the signed-in player's regular game. Writes check the save revision. |
+| `GET /api/leaderboard?page=1` | Read one page of ranked best scores. |
+| `GET /api/daily?date=YYYY-MM-DD` | Read a daily report and the available dates. Omit `date` for the current UTC day. |
