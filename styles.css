@@ -123,22 +123,30 @@ button:focus-visible, #board:focus-visible {
   white-space: nowrap;
 }
 
-.account-button {
+.account-button, .leaderboard-button {
   min-height: 2.75rem;
-  min-width: 0;
-  max-width: 12rem;
   padding: .34rem clamp(.55rem, 1.5vw, .92rem);
-  overflow: hidden;
-  text-overflow: ellipsis;
   border: 1px solid #506b54;
   border-radius: .55rem;
-  color: var(--accent);
   background: #24352a;
   font-size: .89rem;
   font-weight: 700;
 }
 
-.account-button:hover {
+.account-button {
+  min-width: 0;
+  max-width: 12rem;
+  overflow: hidden;
+  color: var(--accent);
+  text-overflow: ellipsis;
+}
+
+.leaderboard-button {
+  flex: 0 0 auto;
+  color: #eff4ea;
+}
+
+.account-button:hover, .leaderboard-button:hover {
   border-color: #78927c;
   background: #314739;
 }
@@ -494,7 +502,7 @@ dialog::backdrop {
   margin-top: .6rem;
 }
 
-.account-card-header {
+.dialog-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -502,7 +510,7 @@ dialog::backdrop {
   margin-bottom: 1.3rem;
 }
 
-.account-close {
+.dialog-close {
   width: 2.75rem;
   height: 2.75rem;
   flex: 0 0 auto;
@@ -517,9 +525,103 @@ dialog::backdrop {
   line-height: 1;
 }
 
-.account-close:hover {
+.dialog-close:hover {
   color: #eff4ea;
   background: #26382c;
+}
+
+.leaderboard-dialog {
+  width: min(calc(100% - 2rem), 35rem);
+}
+
+.leaderboard-status {
+  margin-bottom: .85rem;
+  color: var(--muted);
+  font-size: .92rem;
+  line-height: 1.5;
+}
+
+.leaderboard-status:empty {
+  margin: 0;
+}
+
+.leaderboard-results {
+  max-height: min(53vh, 25rem);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.leaderboard-results:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.leaderboard-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.leaderboard-table th, .leaderboard-table td {
+  padding: .68rem clamp(.38rem, 2vw, .85rem);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.leaderboard-table thead th {
+  position: sticky;
+  top: 0;
+  background: #24352a;
+  color: var(--muted);
+  font-size: .81rem;
+}
+
+.leaderboard-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.leaderboard-table th:first-child {
+  width: 3.25rem;
+}
+
+.leaderboard-table th:last-child, .leaderboard-table td:last-child {
+  width: clamp(4.95rem, 25%, 8rem);
+  text-align: right;
+}
+
+.leaderboard-table td:first-child, .leaderboard-table td:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-table td:last-child {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.leaderboard-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem;
+  margin-top: .8rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.leaderboard-pagination button, .leaderboard-retry {
+  padding-inline: .65rem;
+}
+
+.leaderboard-dialog button[aria-disabled="true"] {
+  cursor: default;
+  opacity: .55;
+}
+
+.leaderboard-retry {
+  margin-top: .65rem;
 }
 
 .account-form, .account-signed-in {
@@ -676,6 +778,22 @@ dialog::backdrop {
 
   .controls-hint {
     margin-top: .52rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .header-inner {
+    flex-wrap: wrap;
+    gap: .3rem .7rem;
+    padding-block: .4rem;
+  }
+
+  .header-actions {
+    max-width: 100%;
+  }
+
+  .help-button {
+    gap: .35rem;
   }
 }
 

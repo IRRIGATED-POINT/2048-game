@@ -12,6 +12,7 @@
   <script defer src="progress.js"></script>
   <script defer src="app.js"></script>
   <script defer src="auth.js"></script>
+  <script defer src="leaderboard.js"></script>
 </head>
 <body>
   <header class="site-header">
@@ -21,6 +22,8 @@
         <span>Sumshift</span>
       </div>
       <div class="header-actions">
+        <button class="leaderboard-button" type="button" id="leaderboard-button" aria-haspopup="dialog"
+                aria-controls="leaderboard-dialog">Leaderboard</button>
         <button class="help-button" type="button" id="help">
           <span class="help-icon" aria-hidden="true">?</span>
           How to play
@@ -93,11 +96,46 @@
     </div>
   </dialog>
 
+  <dialog class="leaderboard-dialog" id="leaderboard-dialog" aria-labelledby="leaderboard-title">
+    <div class="dialog-card">
+      <div class="dialog-header">
+        <h2 id="leaderboard-title">Leaderboard</h2>
+        <button class="dialog-close" id="leaderboard-close" type="button" aria-label="Close leaderboard">×</button>
+      </div>
+
+      <p class="leaderboard-status" id="leaderboard-status" role="status"></p>
+      <p class="account-note" id="leaderboard-file-help" hidden>
+        Run <code>python server.py</code> and open the address it prints to view saved scores.
+      </p>
+
+      <div class="leaderboard-results" id="leaderboard-results" role="region" aria-label="Ranked players" tabindex="0" hidden>
+        <table class="leaderboard-table">
+          <caption class="sr-only">Players ranked by saved best score</caption>
+          <thead>
+            <tr>
+              <th scope="col">Rank</th>
+              <th scope="col">Player</th>
+              <th scope="col">Best score</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-players"></tbody>
+        </table>
+      </div>
+
+      <div class="leaderboard-pagination" id="leaderboard-pagination" hidden>
+        <button class="button button-secondary" id="leaderboard-previous" type="button">Previous</button>
+        <span id="leaderboard-page" aria-live="polite"></span>
+        <button class="button button-secondary" id="leaderboard-next" type="button">Next</button>
+      </div>
+      <button class="button button-secondary leaderboard-retry" id="leaderboard-retry" type="button" hidden>Try again</button>
+    </div>
+  </dialog>
+
   <dialog id="account-dialog" aria-labelledby="account-title">
     <div class="dialog-card account-card">
-      <div class="account-card-header">
+      <div class="dialog-header">
         <h2 id="account-title">Sign in</h2>
-        <button class="account-close" id="account-close" type="button" aria-label="Close account dialog">×</button>
+        <button class="dialog-close" id="account-close" type="button" aria-label="Close account dialog">×</button>
       </div>
 
       <p class="account-note" id="account-checking" role="status" hidden>Checking your session…</p>

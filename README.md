@@ -14,4 +14,6 @@ Open [Sumshift on localhost](http://127.0.0.1:8000/). Select **Sign in**, then *
 
 Accounts, sessions, and saved games are stored in `instance/sumshift.sqlite3`. Sign in to resume your board, score, best score, and available undo from another browser using the same server. Each account has its own save. Guest progress is saved in the current browser.
 
+Select **Leaderboard** to see the highest saved account scores on the server. Players with the same best score share a rank.
+
 Use `--port` to choose another local port or `--db` to choose a database file. For guest play, you can also open `index.html` directly.

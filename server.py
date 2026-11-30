@@ -15,6 +15,7 @@ import secrets
 import sqlite3
 from threading import BoundedSemaphore, Lock
 import time
+from urllib.parse import parse_qs
 
 
 ROOT = Path(__file__).resolve().parent
@@ -28,6 +29,7 @@ AUTH_ATTEMPT_WINDOW = 60
 USERNAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,23}")
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 MAX_SAFE_INTEGER = 2**53 - 1
+LEADERBOARD_PAGE_SIZE = 25
 STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
@@ -36,6 +38,7 @@ STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript"),
     "/auth.js": ("auth.js", "text/javascript"),
     "/progress.js": ("progress.js", "text/javascript"),
+    "/leaderboard.js": ("leaderboard.js", "text/javascript"),
 }
 
 
@@ -62,6 +65,17 @@ def is_game_count(value):
 
 def is_game_tile(value):
     return is_game_count(value) and (value == 0 or (value >= 2 and (value & (value - 1)) == 0))
+
+
+def leaderboard_page(query):
+    invalid_page = "Choose a valid leaderboard page."
+    try:
+        pages = parse_qs(query, keep_blank_values=True, max_num_fields=10).get("page", ["1"])
+    except ValueError as error:
+        raise RequestError(HTTPStatus.BAD_REQUEST, invalid_page) from error
+    if len(pages) != 1 or not re.fullmatch(r"[0-9]{1,9}", pages[0]) or int(pages[0]) == 0:
+        raise RequestError(HTTPStatus.BAD_REQUEST, invalid_page)
+    return int(pages[0])
 
 
 def game_snapshot(value):
@@ -143,6 +157,7 @@ class AccountStore:
                     round_json TEXT NOT NULL,
                     best INTEGER NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS account_progress_best ON account_progress(best DESC);
                 """
             )
 
@@ -187,6 +202,27 @@ class AccountStore:
             if user is None:
                 raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
             return self.progress_record(db, *user)
+
+    def leaderboard(self, page):
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                """
+                SELECT RANK() OVER (ORDER BY account_progress.best DESC),
+                       users.username, account_progress.best
+                FROM account_progress JOIN users ON account_progress.user_id = users.id
+                ORDER BY account_progress.best DESC, users.username_key
+                LIMIT ? OFFSET ?
+                """,
+                (LEADERBOARD_PAGE_SIZE + 1, (page - 1) * LEADERBOARD_PAGE_SIZE),
+            ).fetchall()
+        return {
+            "players": [
+                {"rank": rank, "username": username, "best": best}
+                for rank, username, best in rows[:LEADERBOARD_PAGE_SIZE]
+            ],
+            "page": page,
+            "hasMore": len(rows) > LEADERBOARD_PAGE_SIZE,
+        }
 
     def save_progress(self, session, data):
         with closing(self.connect()) as db, db:
@@ -316,7 +352,7 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         pass
 
     def dispatch(self):
-        route = self.path.partition("?")[0]
+        route, _, query = self.path.partition("?")
         try:
             self.verify_origin()
             if self.command == "POST":
@@ -325,6 +361,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, {"user": self.server.accounts.session_user(self.session())})
             elif route == "/api/progress":
                 self.send_json(HTTPStatus.OK, self.server.accounts.read_progress(self.session()))
+            elif route == "/api/leaderboard":
+                self.send_json(HTTPStatus.OK, self.server.accounts.leaderboard(leaderboard_page(query)))
             elif route in STATIC_FILES:
                 filename, content_type = STATIC_FILES[route]
                 body = (ROOT / filename).read_bytes()

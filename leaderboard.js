@@ -1,0 +1,153 @@
+(() => {
+    "use strict";
+
+    const dialog = document.getElementById("leaderboard-dialog");
+    const open = document.getElementById("leaderboard-button");
+    const close = document.getElementById("leaderboard-close");
+    const status = document.getElementById("leaderboard-status");
+    const fileHelp = document.getElementById("leaderboard-file-help");
+    const results = document.getElementById("leaderboard-results");
+    const players = document.getElementById("leaderboard-players");
+    const pagination = document.getElementById("leaderboard-pagination");
+    const previous = document.getElementById("leaderboard-previous");
+    const next = document.getElementById("leaderboard-next");
+    const pageLabel = document.getElementById("leaderboard-page");
+    const retry = document.getElementById("leaderboard-retry");
+    const numberFormat = new Intl.NumberFormat();
+
+    let currentPage = 0;
+    let hasMore = false;
+    let failedPage = null;
+    let currentRequest = null;
+
+    function cancelRequest() {
+        currentRequest?.abort();
+        currentRequest = null;
+    }
+
+    function updateControls() {
+        const busy = currentRequest !== null;
+        pagination.hidden = currentPage <= 1 && !hasMore;
+        previous.setAttribute("aria-disabled", String(busy || currentPage <= 1));
+        next.setAttribute("aria-disabled", String(busy || !hasMore));
+        retry.setAttribute("aria-disabled", String(busy));
+        retry.hidden = failedPage === null;
+        results.setAttribute("aria-busy", String(busy));
+    }
+
+    function validPlayer(player) {
+        return player && Number.isSafeInteger(player.rank) && player.rank > 0 &&
+            typeof player.username === "string" && player.username.length > 0 &&
+            Number.isSafeInteger(player.best) && player.best >= 0;
+    }
+
+    function playerRow(player) {
+        const row = document.createElement("tr");
+        const rank = row.insertCell();
+        const username = document.createElement("th");
+        username.scope = "row";
+        row.append(username);
+        const best = row.insertCell();
+        rank.textContent = numberFormat.format(player.rank);
+        username.textContent = player.username;
+        best.textContent = numberFormat.format(player.best);
+        return row;
+    }
+
+    async function loadPage(page) {
+        if (currentRequest || !dialog.open) {
+            return;
+        }
+        const request = new AbortController();
+        currentRequest = request;
+        const timeout = setTimeout(() => request.abort(), 5000);
+        status.textContent = "Loading scores…";
+        updateControls();
+
+        try {
+            const response = await fetch("/api/leaderboard?page=" + page, {
+                cache: "no-store",
+                credentials: "same-origin",
+                redirect: "error",
+                signal: request.signal,
+            });
+            if (!response.ok) {
+                throw new Error("Could not get saved scores.");
+            }
+            const data = await response.json();
+            if (data?.page !== page || typeof data.hasMore !== "boolean" ||
+                    !Array.isArray(data.players) || !data.players.every(validPlayer)) {
+                throw new Error("Invalid leaderboard response.");
+            }
+            if (currentRequest !== request || !dialog.open) {
+                return;
+            }
+
+            const moveFocus = document.activeElement === retry;
+            currentPage = page;
+            hasMore = data.hasMore;
+            failedPage = null;
+            pageLabel.textContent = "Page " + numberFormat.format(page);
+            results.scrollTop = 0;
+            players.replaceChildren(...data.players.map(playerRow));
+            results.hidden = data.players.length === 0;
+            status.textContent = data.players.length ? "" : page === 1
+                ? "No saved scores yet. Sign in and play to add yours."
+                : "No saved scores on this page.";
+            if (moveFocus) {
+                (results.hidden ? close : results).focus();
+            }
+        } catch {
+            if (currentRequest === request && dialog.open) {
+                failedPage = page;
+                status.textContent = "Couldn’t load the leaderboard.";
+            }
+        } finally {
+            clearTimeout(timeout);
+            if (currentRequest === request) {
+                currentRequest = null;
+                updateControls();
+            }
+        }
+    }
+
+    open.addEventListener("click", () => {
+        cancelRequest();
+        currentPage = 0;
+        hasMore = false;
+        failedPage = null;
+        results.hidden = true;
+        players.replaceChildren();
+        status.textContent = "";
+        updateControls();
+
+        const canFetch = location.protocol === "http:" || location.protocol === "https:";
+        fileHelp.hidden = canFetch;
+        dialog.showModal();
+        if (canFetch) {
+            void loadPage(1);
+        }
+    });
+
+    close.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => {
+        if (!dialog.open) {
+            cancelRequest();
+        }
+    });
+    previous.addEventListener("click", () => {
+        if (currentPage > 1) {
+            void loadPage(currentPage - 1);
+        }
+    });
+    next.addEventListener("click", () => {
+        if (hasMore) {
+            void loadPage(currentPage + 1);
+        }
+    });
+    retry.addEventListener("click", () => {
+        if (failedPage !== null) {
+            void loadPage(failedPage);
+        }
+    });
+})();
