@@ -283,6 +283,8 @@ Object.assign(globalThis.SumshiftGameMessages, {
     "Request body timed out.": ["读取请求正文超时。","Se agotó el tiempo de espera para recibir el cuerpo de la solicitud.","Le délai de réception du corps de la requête a expiré.","リクエスト本文の受信がタイムアウトしました。"],
     "Invalid JSON request.": ["JSON 请求无效。","La solicitud JSON no es válida.","La requête JSON est invalide.","JSONリクエストが無効です。"],
     "Send a JSON object.": ["请发送 JSON 对象。","Envía un objeto JSON.","Envoyez un objet JSON.","JSONオブジェクトを送ってください。"],
+    "Saved in this browser.": ["已保存在此浏览器中。", "Guardado en este navegador.", "Partie enregistrée dans ce navigateur.", "このブラウザーに保存しました。"],
+    "This browser could not save your game.": ["此浏览器无法保存游戏。", "Este navegador no pudo guardar tu partida.", "Ce navigateur n’a pas pu enregistrer votre partie.", "このブラウザーではゲームを保存できませんでした。"],
     "Loading account progress…": ["正在加载账户进度…","Cargando el progreso de tu cuenta…","Chargement de la progression de votre compte…","アカウントの進行状況を読み込んでいます…"],
     "Sign in again to sync your game.": ["请重新登录以同步游戏进度。","Vuelve a iniciar sesión para sincronizar tu partida.","Reconnectez-vous pour synchroniser votre partie.","進行状況を同期するには、再度ログインしてください。"],
     "Saved to your account.": ["已保存到账户。","Guardado en tu cuenta.","Enregistré dans votre compte.","アカウントに保存しました。"],

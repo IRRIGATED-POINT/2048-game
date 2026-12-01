@@ -29,8 +29,10 @@
     function write(key, value) {
         try {
             localStorage.setItem(key, JSON.stringify(value));
+            return true;
         } catch {
             // Account sync can still run when browser storage is unavailable.
+            return false;
         }
     }
 
@@ -48,13 +50,18 @@
     }
 
     function renderStatus() {
-        status.textContent = statusMessage ? globalThis.SumshiftI18n?.t(statusMessage) ?? statusMessage : "";
+        const text = statusMessage ? globalThis.SumshiftI18n?.t(statusMessage) ?? statusMessage : "";
+        if (status.textContent !== text) status.textContent = text;
         status.hidden = !statusMessage;
     }
 
     function showStatus(message) {
         statusMessage = message;
         renderStatus();
+    }
+
+    function saveInBrowser(key, progress) {
+        showStatus(write(key, progress) ? "Saved in this browser." : "This browser could not save your game.");
     }
 
     function validRevision(revision) {
@@ -145,7 +152,7 @@
         // date. Only regular account games use the server save pipeline below.
         if (dailyChallenge) {
             const key = dailyKey(username);
-            write(key, game.restore(read(key)));
+            saveInBrowser(key, game.restore(read(key)));
             game.setLoading(false);
             return;
         }
@@ -165,9 +172,8 @@
         }
         if (!username) {
             active = null;
-            write(modeSaveKey(guestKey, selectedMode), game.restore(loadGuest()));
+            saveInBrowser(modeSaveKey(guestKey, selectedMode), game.restore(loadGuest()));
             game.setLoading(false);
-            showStatus("");
             return;
         }
 
@@ -307,9 +313,9 @@
 
     function save(progress) {
         if (dailyChallenge) {
-            write(dailyKey(selectedUsername), progress);
+            saveInBrowser(dailyKey(selectedUsername), progress);
         } else if (!active) {
-            write(modeSaveKey(guestKey, selectedMode), progress);
+            saveInBrowser(modeSaveKey(guestKey, selectedMode), progress);
         } else {
             active.progress = progress;
             active.pending = true;

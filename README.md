@@ -36,7 +36,7 @@ Choose **Obstacle** from **Mode** to play with two fixed blocks. Tiles cannot cr
 
 ## Accounts and scores
 
-Select **Sign in**, then **Create an account** to choose a username and password. Guests can resume a regular game in the same browser. Signing in saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.
+Your board and score save automatically after each move. Reopen the game in the same browser to resume. Select **Sign in**, then **Create an account** to choose a username and password. Signing in also saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.
 
 The **Leaderboard** ranks players on that server by their saved regular-game best scores. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
 

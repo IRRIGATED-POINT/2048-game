@@ -421,6 +421,13 @@
         }
     }
 
+    function saveBeforeLeaving() {
+        const direction = bufferedDirection;
+        finishWithoutMotion();
+        if (direction) move(direction, { animate: false });
+        void progress.flush();
+    }
+
     // A canceled animation may still settle its promises. The identity check keeps
     // callbacks for an older slide from repainting a restored or restarted game.
     function settleSlide(motion) {
@@ -491,7 +498,7 @@
 
     // Manual input can replace the one buffered direction during a slide. Assists
     // wait for the board to settle so their recommendation uses the next state.
-    function move(direction, assisted = false) {
+    function move(direction, { assisted = false, animate = true } = {}) {
         if (loadingProgress || isDialogOpen() || engine.getStatus(state) !== "playing") {
             return false;
         }
@@ -510,11 +517,11 @@
             return false;
         }
         setState(effects.state);
-        const animate = !motionPreference.matches && !document.hidden;
-        if (animate && typeof board.animate === "function") {
+        const showAnimation = animate && !motionPreference.matches && !document.hidden;
+        if (showAnimation && typeof board.animate === "function") {
             startSlide(effects);
         } else {
-            showMove(effects.mergedIndices, animate);
+            showMove(effects.mergedIndices, showAnimation);
         }
         return true;
     }
@@ -610,7 +617,7 @@
             return;
         }
         const direction = recommendedMove();
-        if (direction && move(direction, true) && engine.getStatus(state) === "playing") {
+        if (direction && move(direction, { assisted: true }) && engine.getStatus(state) === "playing") {
             focusBoard();
         }
     });
@@ -783,9 +790,10 @@
         }
     });
     window.addEventListener("resize", finishWithoutMotion);
+    window.addEventListener("pagehide", saveBeforeLeaving);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
-            finishWithoutMotion();
+            saveBeforeLeaving();
         }
     });
     motionPreference.addEventListener?.("change", () => {

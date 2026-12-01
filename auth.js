@@ -319,6 +319,15 @@
         renderAnnouncement();
     });
 
+    function retrySession() {
+        if (canUseServer && readiness === "unavailable") void restoreSession();
+    }
+
+    window.addEventListener("online", retrySession);
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) retrySession();
+    });
+
     if (canUseServer) {
         // A normal link starts the redirect flow in the current tab. The only
         // state carried back to the game is the validated Daily Challenge date.
