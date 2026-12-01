@@ -48,7 +48,7 @@
 
   <main class="game-layout">
     <section class="game-controls" aria-labelledby="game-title">
-      <h1 id="game-title"><span class="game-title-text" data-i18n="game.heading">Merge to</span> <span class="game-title-number">2048</span></h1>
+      <h1 id="game-title"><span class="game-title-text" data-i18n="game.heading">Merge to</span> <span class="game-title-number" id="game-target">2048</span></h1>
       <p class="intro" data-i18n="game.intro">Slide the board and combine tiles with the same number.</p>
       <section id="daily-round" class="daily-round" aria-labelledby="daily-round-title" hidden>
         <h2 id="daily-round-title" data-i18n="daily.title">Daily Challenge</h2>
@@ -68,7 +68,7 @@
       </dl>
 
       <div class="game-actions">
-        <button class="button button-primary" id="new-game" type="button" data-i18n="game.new">New game</button>
+        <button class="button button-primary" id="new-game" type="button">New game</button>
         <button class="button button-secondary" id="undo" type="button" data-i18n="game.undo" disabled>Undo</button>
       </div>
       <div class="game-mode-picker" id="game-mode-picker" hidden>
@@ -76,10 +76,19 @@
         <select class="settings-select" id="game-mode" disabled>
           <option value="classic" data-i18n="game.modeClassic">Classic</option>
           <option value="obstacle" data-i18n="game.modeObstacle">Obstacle</option>
+          <option value="puzzle" data-i18n="game.modePuzzle">Puzzle</option>
         </select>
         <p id="obstacle-note" data-i18n="game.obstacleNote" hidden>Two fixed obstacles block slides. New tiles never spawn on those cells.</p>
       </div>
-      <div class="strategy-assist">
+      <div class="puzzle-panel" id="puzzle-panel" hidden>
+        <label for="puzzle-select" data-i18n="puzzle.choose">Challenge</label>
+        <select class="settings-select" id="puzzle-select" aria-describedby="puzzle-rules" disabled></select>
+        <p class="puzzle-moves" id="puzzle-moves"></p>
+        <progress class="puzzle-meter" id="puzzle-meter" value="0" aria-label="Moves used"
+                  data-i18n-aria-label="puzzle.movesUsed"></progress>
+        <p class="puzzle-rules" id="puzzle-rules" data-i18n="puzzle.rules">Merge the starting tiles. No new tiles appear.</p>
+      </div>
+      <div class="strategy-assist" id="strategy-assist">
         <div class="strategy-assist-label">
           <label for="assist-strategy" data-i18n="strategy.label">Strategy</label>
           <p id="assist-status" aria-live="polite">3 moves left this round</p>
@@ -128,7 +137,7 @@
             <p id="end-message"></p>
             <div class="end-actions">
               <button class="button button-primary" id="continue-game" type="button" data-i18n="game.continue">Keep playing</button>
-              <button class="button button-secondary" id="play-again" type="button" data-i18n="game.new">New game</button>
+              <button class="button button-secondary" id="play-again" type="button">New game</button>
             </div>
           </div>
         </div>
@@ -151,7 +160,7 @@
       <ol class="help-steps">
         <li data-i18n="help.slide">Use your movement keys or swipe to slide all the tiles in one direction. You can change your keys in Settings.</li>
         <li data-i18n="help.merge">When two tiles with the same number touch, they merge. Their new value is added to your score.</li>
-        <li data-i18n="help.goal">Reach 2048 before you run out of moves. You can undo one move each round.</li>
+        <li id="help-goal">Reach 2048 before you run out of moves. You can undo one move each round.</li>
       </ol>
       <button class="button button-primary" id="help-close" type="button" data-i18n="help.close">Got it</button>
     </div>
@@ -234,7 +243,7 @@
           <dt data-i18n="stats.largestTile">Largest tile</dt>
           <dd id="stats-largest"></dd>
         </div>
-        <div>
+        <div id="stats-first-2048-row">
           <dt data-i18n="stats.first2048">Moves to first 2048</dt>
           <dd id="stats-first-2048"></dd>
         </div>

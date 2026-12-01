@@ -13,6 +13,53 @@
   const ASSIST_LIMIT = 3;
   const OBSTACLE = -1;
   const OBSTACLE_INDICES = Object.freeze([5, 10]);
+  const PUZZLES = Object.freeze([
+    {
+      id: '256-in-8',
+      target: 256,
+      maxMoves: 8,
+      board: [
+        64, 8, 0, 0,
+        8, 0, 8, 16,
+        8, 0, 32, 0,
+        16, 64, 32, 0,
+      ],
+    },
+    {
+      id: '128-in-5',
+      target: 128,
+      maxMoves: 5,
+      board: [
+        0, 32, 0, 16,
+        0, 0, 8, 8,
+        32, 0, 8, 8,
+        0, 16, 0, 0,
+      ],
+    },
+    {
+      id: '512-in-10',
+      target: 512,
+      maxMoves: 10,
+      board: [
+        0, 64, 32, 32,
+        16, 16, 128, 0,
+        128, 64, 0, 8,
+        8, 8, 8, 0,
+      ],
+    },
+    {
+      id: '2048-in-12',
+      target: 2048,
+      maxMoves: 12,
+      board: [
+        0, 4, 0, 0,
+        4, 0, 8, 16,
+        0, 128, 1024, 512,
+        32, 0, 256, 64,
+      ],
+    },
+  ].map(puzzle => Object.freeze({ ...puzzle, board: Object.freeze(puzzle.board) })));
+
   // Each line is a row or column. Offset zero is the edge tiles move toward.
   // This ordering lets every direction use the same compression and merge pass.
   const positions = new Map([
@@ -48,7 +95,14 @@
     }
     spawnTile(board, random);
     spawnTile(board, random);
+    return initialState(board);
+  }
 
+  function createPuzzle(puzzle) {
+    return initialState(puzzle.board.slice());
+  }
+
+  function initialState(board) {
     return {
       board,
       score: 0,
@@ -132,8 +186,13 @@
 
   // The first 2048 pauses play until the player acknowledges the goal.
   // After that, any empty cell or matching adjacent pair keeps play going.
-  function getStatus({ board, goalAcknowledged }) {
-    if (!goalAcknowledged && board.some(value => value >= GOAL)) return 'won';
+  function getStatus({ board, moves, goalAcknowledged }, puzzle = null) {
+    if (puzzle) {
+      if (board.some(value => value >= puzzle.target)) return 'won';
+      if (moves >= puzzle.maxMoves) return 'lost';
+    } else if (!goalAcknowledged && board.some(value => value >= GOAL)) {
+      return 'won';
+    }
 
     for (let index = 0; index < CELL_COUNT; index += 1) {
       const value = board[index];
@@ -152,18 +211,19 @@
   }
 
   /**
-   * A legal move commits the slid board, one new tile, and a move count.
+   * A legal move commits the slid board and advances the move count.
+   * Regular rounds also spawn a new tile.
    * If the move cannot proceed, return the original state by reference with
    * empty effects. Callers use identity to avoid saving or animating no-ops.
    * An assisted move uses one assist only when the board changes.
    */
-  function moveWithEffects(state, direction, random = Math.random, assisted = false) {
-    const canMove = (!assisted || assistsRemaining(state) > 0) && getStatus(state) === 'playing';
+  function moveWithEffects(state, direction, random = Math.random, assisted = false, puzzle = null) {
+    const canMove = (!assisted || assistsRemaining(state) > 0) && getStatus(state, puzzle) === 'playing';
     const result = canMove ? slide(state.board, direction, true) : null;
     if (!result) return { state, movements: [], mergedIndices: [] };
 
     const { board, points, movements, mergedIndices } = result;
-    const lastSpawn = spawnTile(board, random);
+    const lastSpawn = puzzle ? null : spawnTile(board, random);
     // Keep just the last playable position. `slide` allocated a new board,
     // so this snapshot can safely retain the outgoing board by reference.
     const previous = state.rewindUsed ? null : {
@@ -301,10 +361,26 @@
     return validSpawn && validPrevious;
   }
 
+  function isValidPuzzleState(round, puzzle) {
+    if (!isValidState(round, 'classic') || round.moves > puzzle.maxMoves || round.lastSpawn !== null) return false;
+
+    const tileTotal = board => board.reduce((total, tile) => total + tile, 0);
+    const startingTotal = tileTotal(puzzle.board);
+    function matchesPuzzle(snapshot) {
+      return !snapshot.goalAcknowledged && tileTotal(snapshot.board) === startingTotal &&
+        (snapshot.moves > 0 || (snapshot.score === 0 &&
+          snapshot.board.every((tile, index) => tile === puzzle.board[index])));
+    }
+
+    return matchesPuzzle(round) && (round.previous === null || matchesPuzzle(round.previous));
+  }
+
   globalThis.SumshiftEngine = Object.freeze({
     OBSTACLE,
     OBSTACLE_INDICES,
+    PUZZLES,
     createGame,
+    createPuzzle,
     move,
     moveWithEffects,
     previewMove,
@@ -313,6 +389,7 @@
     continueGame,
     getStatus,
     isValidState,
+    isValidPuzzleState,
     isValidStats,
     statsForRound,
     mergeStats,

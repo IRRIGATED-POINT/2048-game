@@ -41,6 +41,7 @@
     const board = document.getElementById("board");
     const score = document.getElementById("score");
     const bestScore = document.getElementById("best");
+    const gameTarget = document.getElementById("game-target");
     const statsButton = document.getElementById("stats-button");
     const statsDialog = document.getElementById("stats-dialog");
     const statsClose = document.getElementById("stats-close");
@@ -48,11 +49,17 @@
     const statsBest = document.getElementById("stats-best");
     const statsLargest = document.getElementById("stats-largest");
     const statsFirst2048 = document.getElementById("stats-first-2048");
+    const statsFirst2048Row = document.getElementById("stats-first-2048-row");
     const newGame = document.getElementById("new-game");
     const undo = document.getElementById("undo");
     const gameModePicker = document.getElementById("game-mode-picker");
     const gameMode = document.getElementById("game-mode");
     const obstacleNote = document.getElementById("obstacle-note");
+    const puzzlePanel = document.getElementById("puzzle-panel");
+    const puzzleSelect = document.getElementById("puzzle-select");
+    const puzzleMoves = document.getElementById("puzzle-moves");
+    const puzzleMeter = document.getElementById("puzzle-meter");
+    const assistPanel = document.getElementById("strategy-assist");
     const assistStrategy = document.getElementById("assist-strategy");
     const assistMove = document.getElementById("assist-move");
     const assistStatus = document.getElementById("assist-status");
@@ -73,6 +80,7 @@
     const moveKeys = moveKeycaps.querySelectorAll("kbd");
     const help = document.getElementById("help");
     const helpDialog = document.getElementById("help-dialog");
+    const helpGoal = document.getElementById("help-goal");
     const helpClose = document.getElementById("help-close");
     const endState = document.getElementById("end-state");
     const endTitle = document.getElementById("end-title");
@@ -185,8 +193,11 @@
     // Treat browser and server saves as inputs. An invalid round starts fresh,
     // and a restored best score must include the score of the active round.
     function normalizeProgress(saved) {
+        const puzzle = progress.puzzle;
         const validRound = engine.isValidState(saved?.round);
-        const matchingMode = !validRound || saved.round.board.includes(engine.OBSTACLE) === (roundMode() === "obstacle");
+        const matchingMode = puzzle
+            ? !saved?.round || engine.isValidPuzzleState(saved.round, puzzle)
+            : !validRound || saved.round.board.includes(engine.OBSTACLE) === (roundMode() === "obstacle");
         const round = validRound && matchingMode ? saved.round : createRound();
         const savedBest = matchingMode && Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
         const savedStats = matchingMode ? saved?.stats : null;
@@ -195,18 +206,62 @@
     }
 
     function roundMode() {
-        return !dailyChallenge && progress.mode === "obstacle" ? "obstacle" : "classic";
+        return dailyChallenge ? "classic" : progress.mode ?? "classic";
+    }
+
+    function roundStatus() {
+        return engine.getStatus(state, progress.puzzle);
     }
 
     function createRound() {
+        if (progress.puzzle) return engine.createPuzzle(progress.puzzle);
         return engine.createGame(dailyChallenge ? daily.initialRandom(dailyChallenge.seed) : Math.random, roundMode());
     }
 
-    function labelRoundActions() {
-        const english = "Restart challenge";
-        const label = globalThis.SumshiftI18n?.t("daily.retry", {}, english) ?? english;
-        newGame.textContent = label;
-        playAgain.textContent = label;
+    function puzzleDetails(puzzle) {
+        return { target: formatNumber(puzzle.target), limit: formatNumber(puzzle.maxMoves) };
+    }
+
+    function puzzleName(puzzle) {
+        return t("puzzle.option", puzzleDetails(puzzle), "{target} in {limit} moves");
+    }
+
+    function renderPuzzleChoices() {
+        const options = (engine.PUZZLES ?? []).map(puzzle => {
+            const option = document.createElement("option");
+            option.value = puzzle.id;
+            option.textContent = puzzleName(puzzle);
+            return option;
+        });
+        puzzleSelect.replaceChildren(...options);
+    }
+
+    function renderModeControls(status) {
+        const puzzle = progress.puzzle;
+        gameMode.value = roundMode();
+        gameMode.disabled = loadingProgress;
+        obstacleNote.hidden = gameMode.value !== "obstacle";
+        puzzlePanel.hidden = !puzzle;
+        assistPanel.hidden = Boolean(puzzle);
+        gameTarget.textContent = String(puzzle?.target ?? 2048);
+
+        const restart = dailyChallenge ? t("daily.retry", {}, "Restart challenge") : t("game.new", {}, "New game");
+        if (!puzzle) {
+            newGame.textContent = playAgain.textContent = restart;
+            helpGoal.textContent = t("help.goal", {}, "Reach 2048 before you run out of moves. You can undo one move each round.");
+            return;
+        }
+
+        const details = puzzleDetails(puzzle);
+        puzzleSelect.value = puzzle.id;
+        puzzleSelect.disabled = loadingProgress;
+        puzzleMoves.textContent = t("puzzle.movesCounter", { ...details, used: formatNumber(state.moves) }, "{used} of {limit} moves used");
+        puzzleMeter.max = puzzle.maxMoves;
+        puzzleMeter.value = state.moves;
+        newGame.textContent = t("puzzle.restart", {}, "Restart puzzle");
+        playAgain.textContent = status === "won" ? t("puzzle.replay", {}, "Play again") : t("puzzle.retry", {}, "Retry puzzle");
+        helpGoal.textContent = t("puzzle.helpGoal", details,
+            "Create a {target} tile in {limit} moves. Only slides that change the board count. You can undo one move per attempt.");
     }
 
     let { round: state, best, stats } = normalizeProgress(progress.loadGuest());
@@ -275,9 +330,9 @@
         renderStats();
     }
 
-    function renderStrategyControls(status = engine.getStatus(state)) {
+    function renderStrategyControls(status = roundStatus()) {
         const remaining = engine.assistsRemaining(state);
-        const unavailable = !strategies || loadingProgress || status !== "playing";
+        const unavailable = !strategies || Boolean(progress.puzzle) || loadingProgress || status !== "playing";
         assistStrategy.disabled = unavailable;
         assistPreviewButton.disabled = unavailable || activeMotion !== null;
         assistMove.disabled = assistPreviewButton.disabled || remaining === 0;
@@ -316,6 +371,8 @@
 
     function renderStats() {
         if (!statsDialog.open) return;
+        const puzzle = progress.puzzle;
+        statsFirst2048Row.hidden = Boolean(puzzle && puzzle.target < 2048);
         if (loadingProgress) {
             statsContext.textContent = t("stats.loading", {}, "Loading stats…");
             statsBest.textContent = statsLargest.textContent = statsFirst2048.textContent = "—";
@@ -324,9 +381,8 @@
         }
         statsContext.textContent = dailyChallenge
             ? t("stats.daily", { date: dailyChallenge.date }, "Daily Challenge · {date}")
-            : roundMode() === "obstacle"
-                ? t("game.modeObstacle", {}, "Obstacle")
-                : t("game.modeClassic", {}, "Classic");
+            : puzzle ? t("stats.puzzle", { challenge: puzzleName(puzzle) }, "Puzzle · {challenge}")
+            : roundMode() === "obstacle" ? t("game.modeObstacle", {}, "Obstacle") : t("game.modeClassic", {}, "Classic");
         statsBest.textContent = formatNumber(best);
         statsLargest.textContent = formatNumber(stats.largestTile);
         statsFirst2048.dataset.empty = String(stats.first2048Moves === null);
@@ -338,6 +394,20 @@
     }
 
     function renderEndLabels(status, canUndo) {
+        const puzzle = progress.puzzle;
+        if (puzzle) {
+            if (status === "won") {
+                endTitle.textContent = t("puzzle.solved", {}, "Puzzle solved");
+                endMessage.textContent = t("puzzle.solvedMessage", { ...puzzleDetails(puzzle), used: formatNumber(state.moves) },
+                    "You created {target} using {used} of {limit} moves.");
+            } else {
+                endTitle.textContent = state.moves >= puzzle.maxMoves
+                    ? t("puzzle.limitReached", {}, "Move limit reached") : t("No moves left");
+                endMessage.textContent = canUndo ? t("puzzle.undoOrRetry", {}, "Undo your last move or retry the puzzle.")
+                    : t("puzzle.tryAgain", {}, "Try a different sequence of moves.");
+            }
+            return;
+        }
         endTitle.textContent = t(status === "won" ? "You reached 2048" : "No moves left");
         endMessage.textContent = t(status === "won"
             ? "Keep merging to see how far you can go."
@@ -360,20 +430,18 @@
         const canUndo = !state.rewindUsed && state.previous !== null;
         undo.disabled = loadingProgress || !canUndo;
         newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
-        gameMode.value = roundMode();
-        gameMode.disabled = loadingProgress;
-        obstacleNote.hidden = gameMode.value !== "obstacle";
 
-        const status = engine.getStatus(state);
+        const status = roundStatus();
+        renderModeControls(status);
         renderStrategyControls(status);
-        const won = status === "won";
+        const canContinue = status === "won" && !progress.puzzle;
         endState.hidden = status === "playing";
-        continueButton.hidden = !won;
+        continueButton.hidden = !canContinue;
 
         if (!endState.hidden) {
             renderEndLabels(status, canUndo);
             if (focusEnd) {
-                (won ? continueButton : playAgain).focus({ preventScroll: true });
+                (canContinue ? continueButton : playAgain).focus({ preventScroll: true });
             }
         }
     }
@@ -424,7 +492,7 @@
             mergedIndices: animate ? mergedIndices : [],
             focusEnd: !document.hidden && !isDialogOpen(),
         });
-        if (engine.getStatus(state) === "playing") {
+        if (roundStatus() === "playing") {
             announce("Move {moves}. Score {score}.");
         }
     }
@@ -489,7 +557,7 @@
     }
 
     // Draw one piece for each incoming tile, so both pieces of a merge travel to
-    // the same cell before the final merged tile and new spawn are shown.
+    // the same cell before the final merged tile and any new spawn are shown.
     function startSlide({ movements, mergedIndices }) {
         // Grid offsets stay fixed while a previous tile is still scaling into place.
         const cells = tiles.map(tile => ({
@@ -537,7 +605,8 @@
     // Manual input can replace the one buffered direction during a slide. Assists
     // wait for the board to settle so their recommendation uses the next state.
     function move(direction, { assisted = false, animate = true } = {}) {
-        if (loadingProgress || isDialogOpen() || engine.getStatus(state) !== "playing") {
+        const puzzle = progress.puzzle;
+        if (loadingProgress || isDialogOpen() || (puzzle && assisted) || roundStatus() !== "playing") {
             return false;
         }
         if (activeMotion) {
@@ -550,7 +619,7 @@
         // Index the Daily spawn by the number of completed moves. A retry, reload,
         // or undo can then reproduce the spawn for the same board and direction.
         const random = dailyChallenge ? daily.moveRandom(dailyChallenge.seed, state.moves) : Math.random;
-        const effects = engine.moveWithEffects(state, direction, random, assisted);
+        const effects = engine.moveWithEffects(state, direction, random, assisted, puzzle);
         if (effects.state === state) {
             return false;
         }
@@ -578,6 +647,12 @@
     gameMode.addEventListener("change", () => {
         if (!dailyChallenge && !loadingProgress) {
             void progress.setMode(gameMode.value);
+            focusBoard();
+        }
+    });
+    puzzleSelect.addEventListener("change", () => {
+        if (progress.puzzle && !loadingProgress) {
+            void progress.setPuzzle(puzzleSelect.value);
             focusBoard();
         }
     });
@@ -655,7 +730,7 @@
             return;
         }
         const direction = recommendedMove();
-        if (direction && move(direction, { assisted: true }) && engine.getStatus(state) === "playing") {
+        if (direction && move(direction, { assisted: true }) && roundStatus() === "playing") {
             focusBoard();
         }
     });
@@ -673,13 +748,13 @@
     });
 
     continueButton.addEventListener("click", () => {
-        if (loadingProgress) {
+        if (loadingProgress || progress.puzzle) {
             return;
         }
         const next = engine.continueGame(state);
         if (next !== state) {
             update(next, { focusEnd: true });
-            if (engine.getStatus(state) === "playing") {
+            if (roundStatus() === "playing") {
                 announce("Game resumed. Score {score}.");
                 focusBoard();
             }
@@ -762,18 +837,18 @@
         updateKeyCapture(null, "Key set for {direction}.", direction);
     });
 
-    // Let dialogs, the strategy selector, and browser shortcuts handle their own
+    // Let dialogs, selectors, and browser shortcuts handle their own
     // inputs. Only a recognized movement key in a playable round is consumed.
     document.addEventListener("keydown", (event) => {
         if (loadingProgress || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-            event.target === assistStrategy || event.target === gameMode || isDialogOpen()) {
+            event.target === assistStrategy || event.target === gameMode || event.target === puzzleSelect || isDialogOpen()) {
             return;
         }
         const key = normalizeKey(event.key);
         const keys = activeKeys();
         const direction = controlDirections.find(candidate => keys[candidate] === key ||
             (controls.preset === "both" && keyboardPresets.wasd[candidate] === key));
-        if (direction && engine.getStatus(state) === "playing") {
+        if (direction && roundStatus() === "playing") {
             event.preventDefault();
             move(direction);
         }
@@ -782,7 +857,7 @@
     // Capture one pointer from the board so the swipe still resolves if it ends
     // outside the board. A threshold filters taps and the dominant axis wins.
     board.addEventListener("pointerdown", (event) => {
-        if (loadingProgress || !event.isPrimary || event.button !== 0 || engine.getStatus(state) !== "playing") {
+        if (loadingProgress || !event.isPrimary || event.button !== 0 || roundStatus() !== "playing") {
             return;
         }
         gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -821,9 +896,12 @@
         tiles.forEach((tile, index) => renderTile(tile, Number(tile.dataset.value), index));
         renderScores();
         renderStats();
-        renderStrategyControls();
+        renderPuzzleChoices();
+        const status = roundStatus();
+        renderModeControls(status);
+        renderStrategyControls(status);
         if (!endState.hidden) {
-            renderEndLabels(engine.getStatus(state), !state.rewindUsed && state.previous !== null);
+            renderEndLabels(status, !state.rewindUsed && state.previous !== null);
         }
         if (assistPreview.hidden) {
             assistPreviewButton.textContent = t("Preview");
@@ -832,9 +910,6 @@
         }
         renderAnnouncement();
         renderKeyboardControls();
-        if (dailyChallenge) {
-            labelRoundActions();
-        }
     });
     window.addEventListener("resize", finishWithoutMotion);
     window.addEventListener("pagehide", saveBeforeLeaving);
@@ -850,6 +925,7 @@
     });
 
     assistPreviewButton.textContent = t("Preview");
+    renderPuzzleChoices();
     renderKeyboardControls();
     controlsPreset.disabled = false;
     gameModePicker.hidden = Boolean(dailyChallenge);
@@ -863,7 +939,6 @@
         document.getElementById("daily-link").hidden = true;
         resultsLink.hidden = false;
         document.getElementById("regular-game-link").hidden = false;
-        labelRoundActions();
     }
     // Install save callbacks before the deferred account script resolves which
     // round belongs to the current visitor.

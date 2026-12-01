@@ -2,11 +2,13 @@
     "use strict";
 
     // Classic and Obstacle each use their own round, best score, and revision.
-    // Daily Challenge rounds stay in the browser, with keys scoped by date and player.
+    // Daily Challenge and Puzzle rounds stay in the browser, scoped by date or puzzle and player.
     // Signed-in rounds also keep a local cache so play can continue during an outage.
     const engine = globalThis.SumshiftEngine;
+    const puzzles = engine.PUZZLES ?? [];
     const guestKey = "sumshift.v1";
     const modeKey = "sumshift.mode.v1";
+    const puzzlePreferenceKey = "sumshift.puzzle-choice.v1";
     const requestedDate = new URLSearchParams(location.search).get("daily");
     const dailySeed = globalThis.SumshiftDaily?.seedForDate(requestedDate) ?? null;
     const dailyChallenge = dailySeed === null ? null : { date: requestedDate, seed: dailySeed };
@@ -14,7 +16,10 @@
     const writes = new Map();
     let game;
     let selectedUsername;
-    let selectedMode = !dailyChallenge && read(modeKey) === "obstacle" ? "obstacle" : "classic";
+    const savedPuzzleId = read(puzzlePreferenceKey);
+    let selectedPuzzle = puzzles.find(puzzle => puzzle.id === savedPuzzleId) ?? puzzles[0] ?? null;
+    const savedMode = dailyChallenge ? "classic" : read(modeKey);
+    let selectedMode = savedMode === "obstacle" || (savedMode === "puzzle" && selectedPuzzle) ? savedMode : "classic";
     let active = null;
     let statusMessage = "";
 
@@ -36,17 +41,21 @@
         }
     }
 
-    function dailyKey(username) {
-        const player = username ? "account." + username.toLowerCase() : "guest";
-        return `sumshift.daily.v1.${dailyChallenge.date}.${player}`;
-    }
-
     function modeSaveKey(key, mode) {
         return mode === "obstacle" ? key + ".obstacle" : key;
     }
 
+    function browserSaveKey(username) {
+        if (dailyChallenge || selectedMode === "puzzle") {
+            const player = username ? "account." + username.toLowerCase() : "guest";
+            return dailyChallenge ? `sumshift.daily.v1.${dailyChallenge.date}.${player}`
+                : `sumshift.puzzle.v1.${selectedPuzzle.id}.${player}`;
+        }
+        return username ? null : modeSaveKey(guestKey, selectedMode);
+    }
+
     function loadGuest() {
-        return read(dailyChallenge ? dailyKey(null) : modeSaveKey(guestKey, selectedMode)) ?? {};
+        return read(browserSaveKey(null)) ?? {};
     }
 
     function renderStatus() {
@@ -164,10 +173,33 @@
             return;
         }
         selectedUsername = username;
-        // Identity changes select a separate local Daily Challenge save for the same
-        // date. Only regular account games use the server save pipeline below.
-        if (dailyChallenge) {
-            const key = dailyKey(username);
+        return restoreSelected(username);
+    }
+
+    function setMode(mode) {
+        if (dailyChallenge || mode === selectedMode || !["classic", "obstacle", "puzzle"].includes(mode) ||
+            (mode === "puzzle" && !selectedPuzzle)) return;
+        selectedMode = mode;
+        write(modeKey, mode);
+        if (selectedUsername !== undefined) return restoreSelected(selectedUsername);
+    }
+
+    function setPuzzle(id) {
+        if (selectedMode !== "puzzle") return;
+        const puzzle = puzzles.find(candidate => candidate.id === id);
+        if (!puzzle || puzzle === selectedPuzzle) return;
+        selectedPuzzle = puzzle;
+        write(puzzlePreferenceKey, puzzle.id);
+        if (selectedUsername !== undefined) return restoreSelected(selectedUsername);
+    }
+
+    function restoreSelected(username) {
+        if (active) {
+            clearTimeout(active.retry);
+        }
+        const key = browserSaveKey(username);
+        if (key !== null) {
+            active = null;
             saveInBrowser(key, game.restore(read(key)));
             game.setLoading(false);
             return;
@@ -175,24 +207,7 @@
         return restoreRegular(username);
     }
 
-    function setMode(mode) {
-        if (dailyChallenge || mode === selectedMode || (mode !== "classic" && mode !== "obstacle")) return;
-        selectedMode = mode;
-        write(modeKey, mode);
-        if (selectedUsername !== undefined) return restoreRegular(selectedUsername);
-    }
-
     async function restoreRegular(username) {
-        if (active) {
-            clearTimeout(active.retry);
-        }
-        if (!username) {
-            active = null;
-            saveInBrowser(modeSaveKey(guestKey, selectedMode), game.restore(loadGuest()));
-            game.setLoading(false);
-            return;
-        }
-
         const account = {
             username,
             mode: selectedMode,
@@ -335,11 +350,10 @@
     }
 
     function save(progress) {
-        if (dailyChallenge) {
-            saveInBrowser(dailyKey(selectedUsername), progress);
-        } else if (!active) {
-            saveInBrowser(modeSaveKey(guestKey, selectedMode), progress);
-        } else {
+        const key = browserSaveKey(selectedUsername);
+        if (key !== null) {
+            saveInBrowser(key, progress);
+        } else if (active) {
             active.progress = progress;
             active.pending = true;
             saveCache(active);
@@ -352,6 +366,7 @@
     globalThis.SumshiftProgress = {
         dailyChallenge,
         get mode() { return selectedMode; },
+        get puzzle() { return selectedMode === "puzzle" ? selectedPuzzle : null; },
         loadGuest,
         attach(handlers) {
             // The game supplies restore, loading, and score updates. Keep input
@@ -362,6 +377,7 @@
         save,
         setAccount,
         setMode,
+        setPuzzle,
         async flush() {
             // Sign-out waits for the active round and any previous mode still saving.
             void flush();

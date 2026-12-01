@@ -34,6 +34,8 @@ Under **Settings → Color scheme**, choose Forest, Ocean, or Sunset. The browse
 
 Choose **Obstacle** from **Mode** to play with two fixed blocks. Tiles cannot cross the blocks or spawn on them. Each mode has its own saved game and best score. The leaderboard ranks Classic scores.
 
+Choose **Puzzle** from **Mode** to pick a preset board and reach its target tile within the move limit. Puzzles use only the tiles on the starting board. **Retry** restores that board, and the browser saves progress for each puzzle separately.
+
 ## Accounts and scores
 
 Your board and score save automatically after each move. Reopen the game in the same browser to resume. Select **Sign in**, then **Create an account** to choose a username and password. Signing in also saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.
