@@ -11,8 +11,8 @@
     const dailyChallenge = progress.dailyChallenge;
     const scoreFormat = new Intl.NumberFormat();
     const formatNumber = value => globalThis.SumshiftI18n?.number(value) ?? scoreFormat.format(value);
-    const t = (message, values = {}) => globalThis.SumshiftI18n?.t(message, values) ??
-        message.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
+    const t = (message, values = {}, english = message) => globalThis.SumshiftI18n?.t(message, values, english) ??
+        english.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
     const keyboardPresets = {
         arrows: { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" },
         wasd: { up: "w", down: "s", left: "a", right: "d" },
@@ -41,6 +41,13 @@
     const board = document.getElementById("board");
     const score = document.getElementById("score");
     const bestScore = document.getElementById("best");
+    const statsButton = document.getElementById("stats-button");
+    const statsDialog = document.getElementById("stats-dialog");
+    const statsClose = document.getElementById("stats-close");
+    const statsContext = document.getElementById("stats-context");
+    const statsBest = document.getElementById("stats-best");
+    const statsLargest = document.getElementById("stats-largest");
+    const statsFirst2048 = document.getElementById("stats-first-2048");
     const newGame = document.getElementById("new-game");
     const undo = document.getElementById("undo");
     const gameModePicker = document.getElementById("game-mode-picker");
@@ -182,7 +189,9 @@
         const matchingMode = !validRound || saved.round.board.includes(engine.OBSTACLE) === (roundMode() === "obstacle");
         const round = validRound && matchingMode ? saved.round : createRound();
         const savedBest = matchingMode && Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
-        return { round, best: Math.max(savedBest, round.score) };
+        const savedStats = matchingMode ? saved?.stats : null;
+        const stats = engine.isValidStats(savedStats) ? engine.updateStats(savedStats, round) : engine.statsForRound(round);
+        return { round, best: Math.max(savedBest, round.score), stats };
     }
 
     function roundMode() {
@@ -200,7 +209,7 @@
         playAgain.textContent = label;
     }
 
-    let { round: state, best } = normalizeProgress(progress.loadGuest());
+    let { round: state, best, stats } = normalizeProgress(progress.loadGuest());
 
     // These are fixed cells in row-major order. A temporary animation layer moves
     // copies of the tiles while these cells continue to represent their positions.
@@ -239,11 +248,11 @@
 
     function restore(saved) {
         stopInput();
-        ({ round: state, best } = normalizeProgress(saved));
+        ({ round: state, best, stats } = normalizeProgress(saved));
         lastAnnouncement = null;
         announcement.textContent = "";
         render();
-        return { round: state, best };
+        return { round: state, best, stats };
     }
 
     function setLoading(loading) {
@@ -255,11 +264,15 @@
         render();
     }
 
-    function raiseBest(value) {
+    function raiseBest(value, syncedStats) {
         if (Number.isSafeInteger(value) && value > best) {
             best = value;
             bestScore.textContent = formatNumber(best);
         }
+        if (syncedStats) {
+            stats = engine.mergeStats(syncedStats, stats);
+        }
+        renderStats();
     }
 
     function renderStrategyControls(status = engine.getStatus(state)) {
@@ -301,6 +314,29 @@
         bestScore.textContent = formatNumber(best);
     }
 
+    function renderStats() {
+        if (!statsDialog.open) return;
+        if (loadingProgress) {
+            statsContext.textContent = t("stats.loading", {}, "Loading stats…");
+            statsBest.textContent = statsLargest.textContent = statsFirst2048.textContent = "—";
+            statsFirst2048.dataset.empty = "true";
+            return;
+        }
+        statsContext.textContent = dailyChallenge
+            ? t("stats.daily", { date: dailyChallenge.date }, "Daily Challenge · {date}")
+            : roundMode() === "obstacle"
+                ? t("game.modeObstacle", {}, "Obstacle")
+                : t("game.modeClassic", {}, "Classic");
+        statsBest.textContent = formatNumber(best);
+        statsLargest.textContent = formatNumber(stats.largestTile);
+        statsFirst2048.dataset.empty = String(stats.first2048Moves === null);
+        statsFirst2048.textContent = stats.first2048Moves !== null
+            ? formatNumber(stats.first2048Moves)
+            : stats.largestTile >= 2048
+                ? t("stats.unknown", {}, "Move count unavailable")
+                : t("stats.notReached", {}, "Not reached yet");
+    }
+
     function renderEndLabels(status, canUndo) {
         endTitle.textContent = t(status === "won" ? "You reached 2048" : "No moves left");
         endMessage.textContent = t(status === "won"
@@ -320,6 +356,7 @@
 
         displayedScore = state.score;
         renderScores();
+        renderStats();
         const canUndo = !state.rewindUsed && state.previous !== null;
         undo.disabled = loadingProgress || !canUndo;
         newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
@@ -347,7 +384,8 @@
         hidePreview();
         state = next;
         best = Math.max(best, state.score);
-        progress.save({ round: state, best });
+        stats = engine.updateStats(stats, state);
+        progress.save({ round: state, best, stats });
     }
 
     function update(next, options) {
@@ -654,6 +692,14 @@
     });
     helpClose.addEventListener("click", () => helpDialog.close());
 
+    statsButton.addEventListener("click", () => {
+        bufferedDirection = null;
+        statsDialog.showModal();
+        renderStats();
+    });
+    statsClose.addEventListener("click", () => statsDialog.close());
+    statsDialog.addEventListener("close", () => statsButton.focus({ preventScroll: true }));
+
     controlsPreset.addEventListener("change", () => {
         const preset = controlsPreset.value;
         if (!Object.hasOwn(controlHints, preset)) {
@@ -774,6 +820,7 @@
         // Keep the displayed tiles and animation in place while updating their labels.
         tiles.forEach((tile, index) => renderTile(tile, Number(tile.dataset.value), index));
         renderScores();
+        renderStats();
         renderStrategyControls();
         if (!endState.hidden) {
             renderEndLabels(engine.getStatus(state), !state.rewindUsed && state.previous !== null);

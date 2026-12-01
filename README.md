@@ -40,6 +40,8 @@ Your board and score save automatically after each move. Reopen the game in the 
 
 The **Leaderboard** ranks players on that server by their saved regular-game best scores. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
 
+Open **Stats** to see the highest score, largest tile, and number of moves to the first recorded 2048. Each mode keeps its own records, and each Daily Challenge keeps stats for its date.
+
 ### Google sign-in on the Python server
 
 With Google sign-in configured, **Continue with Google** appears in both the sign-in and signup forms. The first time a player signs in with Google, they choose the public username for their game account. Subsequent sign-ins restore that account, its game, and its best score. Existing username and password accounts continue to use their own credentials.

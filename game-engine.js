@@ -221,6 +221,45 @@
     return Number.isSafeInteger(value) && value >= 0;
   }
 
+  function largestTileOn(board) {
+    return Array.isArray(board) ? board.reduce((largest, value) => isTile(value) ? Math.max(largest, value) : largest, 0) : 0;
+  }
+
+  function isValidStats(stats) {
+    return Boolean(stats && isTile(stats.largestTile) && (stats.first2048Moves === null || (
+      stats.largestTile >= GOAL && isCount(stats.first2048Moves) && stats.first2048Moves > 0
+    )));
+  }
+
+  // A legacy save can recover the exact count only when its undo snapshot shows the crossing.
+  function statsForRound(round) {
+    const current = largestTileOn(round?.board);
+    const previous = largestTileOn(round?.previous?.board);
+    const reachedOnLastMove = current >= GOAL && previous < GOAL && Array.isArray(round?.previous?.board) &&
+      isCount(round.previous.moves) && isCount(round.moves) && round.moves === round.previous.moves + 1;
+    return { largestTile: Math.max(current, previous), first2048Moves: reachedOnLastMove ? round.moves : null };
+  }
+
+  function mergeStats(...records) {
+    let largestTile = 0;
+    let first2048Moves = null;
+    for (const stats of records) {
+      if (!isValidStats(stats)) continue;
+      largestTile = Math.max(largestTile, stats.largestTile);
+      first2048Moves ??= stats.first2048Moves;
+    }
+    return { largestTile, first2048Moves };
+  }
+
+  function updateStats(stats, round) {
+    const current = largestTileOn(round.board);
+    const reached = stats.largestTile < GOAL && current >= GOAL && round.moves > 0;
+    return {
+      largestTile: Math.max(stats.largestTile, current),
+      first2048Moves: stats.first2048Moves ?? (reached ? round.moves : null),
+    };
+  }
+
   function isSnapshot(value, obstacleMode) {
     return Boolean(value &&
       Array.isArray(value.board) &&
@@ -274,5 +313,9 @@
     continueGame,
     getStatus,
     isValidState,
+    isValidStats,
+    statsForRound,
+    mergeStats,
+    updateStats,
   });
 })();

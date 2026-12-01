@@ -73,6 +73,22 @@
             Number.isSafeInteger(progress.best) && progress.best >= progress.round.score;
     }
 
+    function statsFromBoard(progress) {
+        const measured = engine.statsForRound(progress?.round);
+        // A recorded unknown count still describes an older 2048, even if this board just reached one.
+        if (engine.isValidStats(progress?.stats)) measured.first2048Moves = null;
+        return measured;
+    }
+
+    function mergeProgressStats(saved, cached) {
+        return engine.mergeStats(saved?.stats, cached?.stats, statsFromBoard(saved), statsFromBoard(cached));
+    }
+
+    function hasNewStats(stats, saved) {
+        return stats.largestTile > saved.largestTile ||
+            (stats.first2048Moves !== null && saved.first2048Moves === null);
+    }
+
     function saveCache(account) {
         // Revision is the last server version we know. Pending flags unsaved work.
         // Sent keeps the round from a write whose acknowledgment may be lost, even
@@ -212,16 +228,18 @@
         const useCache = cached && (!saved?.progress || (cached.pending &&
             (cached.revision === saved.revision || confirmsSentRound(cached.revision, sent, saved))));
         const selected = useCache ? cached.progress : saved?.progress;
-        // The round can follow either copy, while the highest known score carries over.
+        // The round can follow either copy. Preserve records from both copies of the save.
         const restored = selected && {
             round: selected.round,
             best: Math.max(selected.best, cached?.progress.best ?? 0, saved?.progress?.best ?? 0),
+            stats: mergeProgressStats(saved?.progress, cached?.progress),
         };
         account.progress = game.restore(restored ?? null);
         account.revision = saved?.revision ?? cached?.revision ?? 0;
         account.sent = cached && account.revision === cached.revision ? sent : null;
         account.pending = !saved?.progress || Boolean(useCache && cached.pending) ||
-            account.progress.best > saved.progress.best;
+            account.progress.best > saved.progress.best ||
+            hasNewStats(account.progress.stats, mergeProgressStats(saved.progress));
         saveCache(account);
         game.setLoading(false);
         if (remote?.signInRequired) {
@@ -239,7 +257,7 @@
         while (selectedUsername === account.username && account.pending) {
             const previousSent = account.sent;
             // Reconcile a write whose response was lost before sending newer moves.
-            const snapshot = { round: previousSent ?? account.progress.round, best: account.progress.best };
+            const snapshot = { ...account.progress, round: previousSent ?? account.progress.round };
             account.sent = snapshot.round;
             saveCache(account);
 
@@ -273,19 +291,24 @@
 
             if (saved.progress) {
                 const best = Math.max(account.progress.best, saved.progress.best);
+                const stats = mergeProgressStats(saved.progress, account.progress);
+                // Older servers can acknowledge the round while omitting the optional records.
+                const acknowledgedStats = mergeProgressStats(saved.progress,
+                    saved.conflict || engine.isValidStats(saved.progress.stats) ? null : snapshot);
+                const pendingRecords = best > saved.progress.best || hasNewStats(stats, acknowledgedStats);
                 // A competing revision replaces the board with the server round.
                 // If it confirms our earlier write, preserve newer local moves and
-                // send them against the returned revision. Best stays monotonic.
+                // send them against the returned revision. Records carry over either way.
                 if (saved.conflict && !confirmedEarlier) {
-                    const newer = { round: saved.progress.round, best };
+                    const newer = { round: saved.progress.round, best, stats };
                     account.progress = active === account ? game.restore(newer) : newer;
-                    account.pending = best > saved.progress.best;
+                    account.pending = pendingRecords;
                     restoredNewer = true;
                 } else {
                     account.pending = saved.conflict || !sameRound(snapshot.round, account.progress.round) ||
-                        account.progress.best > saved.progress.best;
-                    account.progress = { round: account.progress.round, best };
-                    if (active === account) game.raiseBest(best);
+                        pendingRecords;
+                    account.progress = { round: account.progress.round, best, stats };
+                    if (active === account) game.raiseBest(best, stats);
                 }
             }
             saveCache(account);

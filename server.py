@@ -47,6 +47,7 @@ TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 MAX_SAFE_INTEGER = 2**53 - 1
 LEADERBOARD_PAGE_SIZE = 25
 ASSIST_LIMIT = 3
+GOAL_TILE = 2048
 OBSTACLE = -1
 OBSTACLE_INDICES = {5, 10}
 PROGRESS_TABLES = {"classic": "account_progress", "obstacle": "account_obstacle_progress"}
@@ -175,14 +176,61 @@ def game_snapshot(value, mode="classic"):
         and is_game_count(score)
         and is_game_count(moves)
         and isinstance(acknowledged, bool)
-        and (not acknowledged or max(board) >= 2048)
+        and (not acknowledged or max(board) >= GOAL_TILE)
     ):
         return None
     return {"board": board, "score": score, "moves": moves, "goalAcknowledged": acknowledged}
 
 
+def game_stats(value):
+    if not isinstance(value, dict) or not {"largestTile", "first2048Moves"} <= value.keys():
+        return None
+    largest = value["largestTile"]
+    first = value["first2048Moves"]
+    if not is_game_tile(largest) or (
+        first is not None and (not is_game_count(first) or first == 0 or largest < GOAL_TILE)
+    ):
+        return None
+    return {"largestTile": largest, "first2048Moves": first}
+
+
+def merge_stats(saved, incoming):
+    if saved is None:
+        return incoming
+    return {
+        "largestTile": max(saved["largestTile"], incoming["largestTile"]),
+        "first2048Moves": saved["first2048Moves"] or incoming["first2048Moves"],
+    }
+
+
+def stats_for_round(round_state, saved=None):
+    """Recover a legacy first 2048 only when the preceding move is known."""
+    largest = max(round_state["board"])
+    previous = round_state.get("previous")
+    previous_largest = max(previous["board"]) if previous else 0
+    # An explicit null can represent an earlier 2048 with an unknown move count.
+    first = (
+        round_state["moves"]
+        if saved is None and previous and previous_largest < GOAL_TILE <= largest
+        and round_state["moves"] == previous["moves"] + 1
+        else None
+    )
+    return merge_stats(saved, {
+        "largestTile": max(largest, previous_largest),
+        "first2048Moves": first,
+    })
+
+
+def encode_saved_round(progress):
+    # Keep metadata in the existing SQLite column. The API promotes it out of the round.
+    round_state = progress["round"]
+    if "stats" in progress:
+        round_state = {**round_state, "stats": progress["stats"]}
+    return json.dumps(round_state)
+
+
 def game_progress(value, mode="classic"):
-    """Validate and normalize the current round, undo state and best score.
+    """Validate and normalize the round, undo state, best score and optional stats.
 
     The browser supplies its completed state. These checks enforce the stored
     shape and consistency of the fields without replaying each move.
@@ -215,7 +263,7 @@ def game_progress(value, mode="classic"):
             or previous["score"] > snapshot["score"]
         ):
             return None
-    return {
+    progress = {
         "round": {
             **snapshot,
             "rewindUsed": rewind_used,
@@ -225,6 +273,12 @@ def game_progress(value, mode="classic"):
         },
         "best": best,
     }
+    if "stats" in value:
+        stats = game_stats(value["stats"])
+        if stats is None:
+            return None
+        progress["stats"] = stats
+    return progress
 
 
 class AccountStore:
@@ -320,10 +374,17 @@ class AccountStore:
         saved = db.execute(
             f"SELECT revision, round_json, best FROM {table} WHERE user_id = ?", (user_id,)
         ).fetchone()
+        progress = None
+        if saved:
+            round_state = json.loads(saved[1])
+            stats = round_state.pop("stats", None)
+            progress = {"round": round_state, "best": saved[2]}
+            if stats is not None:
+                progress["stats"] = stats
         return {
             "username": username,
             "revision": saved[0] if saved else 0,
-            "progress": {"round": json.loads(saved[1]), "best": saved[2]} if saved else None,
+            "progress": progress,
         }
 
     def read_progress(self, session, mode="classic"):
@@ -362,8 +423,8 @@ class AccountStore:
     def save_progress(self, session, data, mode="classic"):
         """Apply a save against the browser's last known revision.
 
-        A stale revision receives the current round. A higher reported best
-        score can still merge into that round's record, advancing its revision.
+        A stale revision receives the current round. A higher best score or
+        new personal stats can still merge into that record, advancing its revision.
         """
         with closing(self.connect()) as db, db:
             # Take the write lock before reading the current revision, so two
@@ -383,18 +444,28 @@ class AccountStore:
             current_revision = current["revision"]
             user_id, username = user
             next_revision = current_revision + 1
+            previous_stats = (
+                stats_for_round(saved_progress["round"], saved_progress.get("stats"))
+                if saved_progress is not None else None
+            )
+            incoming_stats = stats_for_round(progress["round"], progress.get("stats"))
+            merged_stats = merge_stats(previous_stats, incoming_stats)
+            best = max(progress["best"], saved_progress["best"]) if saved_progress else progress["best"]
             if revision != current_revision:
-                if saved_progress is not None and progress["best"] > saved_progress["best"]:
+                if saved_progress is not None and (best > saved_progress["best"] or merged_stats != previous_stats):
+                    saved_progress["best"] = best
+                    if merged_stats != previous_stats:
+                        saved_progress["stats"] = merged_stats
                     db.execute(
-                        f"UPDATE {table} SET best = ?, revision = ? WHERE user_id = ?",
-                        (progress["best"], next_revision, user_id),
+                        f"UPDATE {table} SET best = ?, round_json = ?, revision = ? WHERE user_id = ?",
+                        (best, encode_saved_round(saved_progress), next_revision, user_id),
                     )
-                    saved_progress["best"] = progress["best"]
                     current["revision"] = next_revision
                 return HTTPStatus.CONFLICT, current
 
-            if saved_progress is not None:
-                progress["best"] = max(progress["best"], saved_progress["best"])
+            progress["best"] = best
+            if "stats" in progress or (saved_progress and "stats" in saved_progress) or merged_stats != incoming_stats:
+                progress["stats"] = merged_stats
             db.execute(
                 f"""
                 INSERT INTO {table} (user_id, revision, round_json, best)
@@ -402,7 +473,7 @@ class AccountStore:
                 ON CONFLICT(user_id) DO UPDATE SET
                     revision = excluded.revision, round_json = excluded.round_json, best = excluded.best
                 """,
-                (user_id, next_revision, json.dumps(progress["round"]), progress["best"]),
+                (user_id, next_revision, encode_saved_round(progress), best),
             )
             return HTTPStatus.OK, {"username": username, "revision": next_revision, "progress": progress}
 

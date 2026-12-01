@@ -295,7 +295,7 @@ button:focus-visible, #board:focus-visible {
   white-space: nowrap;
 }
 
-.account-button, .leaderboard-button, .settings-button {
+.account-button, .stats-button, .leaderboard-button, .settings-button {
   min-height: 2.75rem;
   padding: .34rem clamp(.55rem, 1.5vw, .92rem);
   border: 1px solid var(--control-line);
@@ -313,12 +313,12 @@ button:focus-visible, #board:focus-visible {
   text-overflow: ellipsis;
 }
 
-.leaderboard-button, .settings-button {
+.stats-button, .leaderboard-button, .settings-button {
   flex: 0 0 auto;
   color: var(--foreground);
 }
 
-.account-button:hover, .leaderboard-button:hover, .settings-button:hover:not(:disabled) {
+.account-button:hover, .stats-button:hover, .leaderboard-button:hover, .settings-button:hover:not(:disabled) {
   border-color: var(--control-hover-line);
   background: var(--control-hover);
 }
@@ -972,6 +972,49 @@ dialog::backdrop {
 .dialog-close:hover {
   color: var(--foreground);
   background: var(--secondary-surface);
+}
+
+.stats-context {
+  margin: -.8rem 0 1rem;
+  color: var(--muted);
+  font-size: .92rem;
+}
+
+.stats-list {
+  display: grid;
+  gap: .55rem;
+  margin: 0;
+}
+
+.stats-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--secondary-surface);
+}
+
+.stats-list dt {
+  color: var(--muted);
+  font-size: .94rem;
+}
+
+.stats-list dd {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.stats-list dd[data-empty="true"] {
+  color: var(--muted);
+  font-size: .87rem;
+  font-weight: 600;
 }
 
 .leaderboard-dialog {
