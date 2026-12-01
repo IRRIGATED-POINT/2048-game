@@ -38,6 +38,27 @@ Select **Sign in**, then **Create an account** to choose a username and password
 
 The **Leaderboard** ranks players on that server by their saved regular-game best scores. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
 
+### Google sign-in on the Python server
+
+With Google sign-in configured, **Continue with Google** appears in both the sign-in and signup forms. The first time a player signs in with Google, they choose the public username for their game account. Subsequent sign-ins restore that account, its game, and its best score. Existing username and password accounts continue to use their own credentials.
+
+1. In Google Cloud, create a **Web application** OAuth client. Add `http://127.0.0.1:8000/api/auth/google/callback` as an **Authorized redirect URI**. If the OAuth app is in Testing, add the Google accounts you want to use as test users. [Google's OAuth setup guide](https://developers.google.com/identity/protocols/oauth2/web-server#creatingcred)
+2. Install the optional Google authentication dependency in the Python environment you use to start Sumshift.
+
+   ```sh
+   python -m pip install "google-auth[requests]"
+   ```
+
+3. Set `SUMSHIFT_GOOGLE_CLIENT_ID` and `SUMSHIFT_GOOGLE_CLIENT_SECRET` in the server process environment, keeping the secret outside source control. Start the server and open the same host and port used in your Google redirect URI. To use `localhost` or a different port, set `SUMSHIFT_GOOGLE_REDIRECT_URI` to the full loopback HTTP callback and register that exact URI in Google Cloud. Set `--port` to match if you change the port.
+
+For example, in PowerShell 7 you can enter the credentials without storing them in shell history.
+
+```powershell
+$env:SUMSHIFT_GOOGLE_CLIENT_ID = Read-Host 'Google OAuth client ID'
+$env:SUMSHIFT_GOOGLE_CLIENT_SECRET = Read-Host 'Google OAuth client secret' -MaskInput
+python server.py
+```
+
 ## Strategy guide and assists
 
 Open the **Strategy guide** for a worked example of how the five algorithms choose a move. In the game, pick an algorithm from the **Strategy** menu, then use **Preview** to see its suggested direction, merge points, and resulting board before the next tile appears. Use preview as often as you like. **Use strategy** applies the move and spends one of three assists available per round.
@@ -79,6 +100,8 @@ The Python server delivers the game at `/`, the guide at `/strategies`, and the 
 | --- | --- |
 | `GET /api/session` | Read the current sign-in state. |
 | `POST /api/register`, `POST /api/login`, `POST /api/logout` | Manage accounts and sessions. |
+| `GET /api/auth/google/start`, `GET /api/auth/google/callback` | Start Google sign-in and receive the authorization response when configured. |
+| `POST /api/auth/google/complete`, `POST /api/auth/google/cancel` | Finish or cancel a first-time Google signup. |
 | `GET /api/progress`, `POST /api/progress` | Read or update the signed-in player's regular game. Writes check the save revision. |
 | `GET /api/leaderboard?page=1` | Read one page of ranked best scores. |
 | `GET /api/daily?date=YYYY-MM-DD` | Read a daily report and the available dates. Omit `date` for the current UTC day. |

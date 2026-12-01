@@ -13,8 +13,12 @@
     const form = document.getElementById("account-form");
     const username = document.getElementById("account-username");
     const password = document.getElementById("account-password");
+    const passwordField = document.getElementById("account-password-field");
     const usernameHint = document.getElementById("account-username-hint");
     const passwordHint = document.getElementById("account-password-hint");
+    const googleUsernameNote = document.getElementById("account-google-username-note");
+    const googleLink = document.getElementById("account-google");
+    const googleCancel = document.getElementById("account-google-cancel");
     const submit = document.getElementById("account-submit");
     const signedIn = document.getElementById("account-signed-in");
     const accountName = document.getElementById("account-name");
@@ -37,6 +41,8 @@
     let readiness = canUseServer ? "checking" : "unavailable";
     let user = null;
     let registering = false;
+    let googleEnabled = false;
+    let googleSignupPending = false;
     let busy = false;
     let errorMessage = "";
     // Keep startup restoration quiet. Null records an explicit sign-out to announce.
@@ -46,35 +52,47 @@
     // password-manager hints and associates the extra instructions with their inputs.
     function render() {
         const ready = readiness === "ready";
-        const showForm = ready && !user;
-        const label = t(registering ? "Create account" : "Sign in");
+        const choosingUsername = ready && googleSignupPending;
+        const showPasswordForm = ready && !user && !choosingUsername;
+        const showForm = showPasswordForm || choosingUsername;
+        const label = t(registering || choosingUsername ? "Create account" : "Sign in");
 
         accountButton.textContent = user ? user.username : t("Sign in");
         accountButton.setAttribute("aria-label", user
             ? t("Account for {username}", { username: user.username })
             : t("Sign in or create an account"));
-        title.textContent = showForm ? label : t(user ? "Your account" : "Accounts");
+        title.textContent = choosingUsername ? t("Choose a username") : showForm ? label : t(user ? "Your account" : "Accounts");
         checking.hidden = readiness !== "checking";
         unavailable.hidden = readiness !== "unavailable";
-        signedIn.hidden = !ready || !user;
+        signedIn.hidden = !ready || !user || choosingUsername;
         accountName.textContent = user ? user.username : "";
         form.hidden = !showForm;
-        modeSwitch.hidden = !showForm;
-        usernameHint.hidden = !registering;
-        passwordHint.hidden = !registering;
+        modeSwitch.hidden = !showPasswordForm;
+        googleUsernameNote.hidden = !choosingUsername;
+        googleLink.hidden = !showPasswordForm || !googleEnabled || busy;
+        googleCancel.hidden = !choosingUsername;
+        passwordField.hidden = choosingUsername;
+        password.disabled = choosingUsername;
+        usernameHint.hidden = !registering && !choosingUsername;
+        passwordHint.hidden = !registering || choosingUsername;
         password.setAttribute("autocomplete", registering ? "new-password" : "current-password");
-        if (registering) {
+        if (choosingUsername) {
+            username.setAttribute("aria-describedby", `${googleUsernameNote.id} ${usernameHint.id}`);
+        } else if (registering) {
             username.setAttribute("aria-describedby", usernameHint.id);
-            password.setAttribute("aria-describedby", passwordHint.id);
         } else {
             username.removeAttribute("aria-describedby");
+        }
+        if (registering && !choosingUsername) {
+            password.setAttribute("aria-describedby", passwordHint.id);
+        } else {
             password.removeAttribute("aria-describedby");
         }
         switchLabel.textContent = t(registering ? "Have an account?" : "New to Sumshift?");
         switchButton.textContent = t(registering ? "Sign in" : "Create an account");
         submit.textContent = busy ? t("Please wait…") : label;
         signOut.textContent = t(busy ? "Signing out…" : "Sign out");
-        submit.disabled = signOut.disabled = switchButton.disabled = busy;
+        submit.disabled = signOut.disabled = switchButton.disabled = googleCancel.disabled = busy;
     }
 
     function renderError() {
@@ -104,7 +122,7 @@
 
     function focusDialog() {
         // While the session is unknown, Close is the only stable action to focus.
-        const target = readiness !== "ready" ? close : user ? signOut : username;
+        const target = readiness !== "ready" ? close : user && !googleSignupPending ? signOut : username;
         target.focus({ preventScroll: true });
     }
 
@@ -125,14 +143,30 @@
         const response = await fetch(path, options);
         const body = await response.json();
         if (!response.ok) {
-            return { error: typeof body?.error === "string" ? body.error : "The account request failed." };
+            return { error: typeof body?.error === "string" ? body.error : "The account request failed.", status: response.status };
         }
         // A successful call identifies a player by username or returns an explicit
         // null user for the guest session.
         if (body?.user !== null && typeof body?.user?.username !== "string") {
             throw new Error("Invalid session response.");
         }
-        return { user: body.user };
+        return {
+            user: body.user,
+            googleEnabled: body.googleEnabled,
+            googleSignupPending: body.googleSignupPending,
+        };
+    }
+
+    function readGoogleNotice() {
+        const params = new URLSearchParams(location.search);
+        const status = params.get("auth");
+        if (status !== "google-canceled" && status !== "google-error") {
+            return "";
+        }
+        const url = new URL(location.href);
+        url.searchParams.delete("auth");
+        history.replaceState(history.state, "", url);
+        return status === "google-canceled" ? "Google sign-in was canceled." : "Could not complete Google sign-in. Try again.";
     }
 
     async function restoreSession() {
@@ -144,6 +178,8 @@
                 throw new Error("Could not check the session.");
             }
             user = session.user;
+            googleEnabled = session.googleEnabled === true;
+            googleSignupPending = session.googleSignupPending === true;
             readiness = "ready";
         } catch {
             readiness = "unavailable";
@@ -152,12 +188,18 @@
         // the board once the corresponding round has been restored.
         void progress.setAccount(user?.username ?? null);
         render();
+        // A first Google sign-in returns a temporary signup session. Finish
+        // choosing the game's public username before opening its saved game.
+        if (googleSignupPending && !dialog.open) {
+            dialog.showModal();
+        }
         if (dialog.open) {
             focusDialog();
         }
     }
 
     async function submitAccount(path, payload) {
+        const cancelingGoogle = path === "/api/auth/google/cancel";
         busy = true;
         showError();
         render();
@@ -169,12 +211,24 @@
             }
             const result = await request(path, payload);
             if (result.error) {
+                if (path === "/api/auth/google/complete" && result.status === 401) {
+                    googleSignupPending = false;
+                    registering = false;
+                }
                 showError(result.error);
                 return;
             }
             user = result.user;
+            if (typeof result.googleEnabled === "boolean") {
+                googleEnabled = result.googleEnabled;
+            }
+            googleSignupPending = result.googleSignupPending === true;
             void progress.setAccount(user?.username ?? null);
             form.reset();
+            if (cancelingGoogle) {
+                registering = false;
+                return;
+            }
             lastSignedIn = user?.username ?? null;
             renderAnnouncement();
             if (dialog.open) {
@@ -185,6 +239,9 @@
         } finally {
             busy = false;
             render();
+            if (cancelingGoogle && !googleSignupPending && dialog.open) {
+                focusDialog();
+            }
         }
     }
 
@@ -215,15 +272,25 @@
         focusDialog();
     });
 
+    googleCancel.addEventListener("click", () => {
+        if (!busy && googleSignupPending) {
+            submitAccount("/api/auth/google/cancel", {});
+        }
+    });
+
     form.addEventListener("input", () => showError());
     form.addEventListener("submit", event => {
         event.preventDefault();
-        if (busy || readiness !== "ready" || user) {
+        if (busy || readiness !== "ready" || (user && !googleSignupPending)) {
             return;
         }
         const name = username.value.trim();
         if (!usernamePattern.test(name)) {
             showError("Use 3–24 letters, numbers, hyphens, or underscores. Start with a letter or number.", username);
+            return;
+        }
+        if (googleSignupPending) {
+            submitAccount("/api/auth/google/complete", { username: name });
             return;
         }
         // Count Unicode code points so the browser and Python agree on length.
@@ -253,6 +320,17 @@
     });
 
     if (canUseServer) {
+        // A normal link starts the redirect flow in the current tab. The only
+        // state carried back to the game is the validated Daily Challenge date.
+        const page = location.pathname === "/index.html" ? "/index.html" : "/";
+        const date = progress.dailyChallenge?.date;
+        const returnTo = date ? `${page}?${new URLSearchParams({ daily: date })}` : page;
+        googleLink.href = `/api/auth/google/start?${new URLSearchParams({ return_to: returnTo })}`;
+        const notice = readGoogleNotice();
+        if (notice) {
+            showError(notice);
+            dialog.showModal();
+        }
         restoreSession();
     } else {
         void progress.setAccount(null);

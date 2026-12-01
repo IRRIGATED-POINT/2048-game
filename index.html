@@ -258,18 +258,21 @@
       </p>
 
       <form class="account-form" id="account-form" method="dialog" novalidate hidden>
+        <p class="account-note" id="account-google-username-note" data-i18n="account.googleUsernameNote" hidden>Choose the username other players will see on the leaderboard.</p>
         <div class="account-field">
           <label for="account-username" data-i18n="account.username">Username</label>
           <input id="account-username" name="username" required
                  autocomplete="username" autocapitalize="none" spellcheck="false">
           <p class="account-note" id="account-username-hint" data-i18n="account.usernameHint" hidden>3–24 characters. Start with a letter or number.</p>
         </div>
-        <div class="account-field">
+        <div class="account-field" id="account-password-field">
           <label for="account-password" data-i18n="account.password">Password</label>
           <input id="account-password" name="password" type="password" required autocomplete="current-password">
           <p class="account-note" id="account-password-hint" data-i18n="account.passwordHint" hidden>Use 15–128 characters.</p>
         </div>
         <button class="button button-primary account-submit" id="account-submit" type="submit">Sign in</button>
+        <a class="button button-secondary account-google" id="account-google" data-i18n="account.googleContinue" hidden>Continue with Google</a>
+        <button class="button button-secondary" id="account-google-cancel" type="button" data-i18n="account.googleCancel" hidden>Use another sign-in method</button>
       </form>
 
       <div class="account-signed-in" id="account-signed-in" hidden>

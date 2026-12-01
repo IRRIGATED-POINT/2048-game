@@ -1079,6 +1079,13 @@ dialog::backdrop {
   opacity: .65;
 }
 
+.account-google {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  text-decoration: none;
+}
+
 .account-note, .account-switch {
   color: var(--muted);
   font-size: .9rem;

@@ -7,6 +7,7 @@
 import argparse
 from collections import deque
 from contextlib import closing
+from datetime import date
 import hashlib
 import hmac
 from http import HTTPStatus
@@ -20,9 +21,10 @@ import sqlite3
 import sys
 from threading import BoundedSemaphore, Lock
 import time
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from daily import DailyChallenge, daily_date
+from google_auth import GOOGLE_CALLBACK_PATH, GoogleOAuth, GoogleOAuthError
 
 
 ROOT = Path(__file__).resolve().parent
@@ -30,6 +32,13 @@ DEFAULT_DB = ROOT / "instance" / "sumshift.sqlite3"
 HOST = "127.0.0.1"
 SESSION_COOKIE = "sumshift_session"
 SESSION_SECONDS = 7 * 24 * 60 * 60
+GOOGLE_AUTH_PATH = "/api/auth/google"
+GOOGLE_START_PATH = f"{GOOGLE_AUTH_PATH}/start"
+GOOGLE_COMPLETE_PATH = f"{GOOGLE_AUTH_PATH}/complete"
+GOOGLE_CANCEL_PATH = f"{GOOGLE_AUTH_PATH}/cancel"
+GOOGLE_ATTEMPT_COOKIE = "sumshift_google_attempt"
+GOOGLE_SIGNUP_COOKIE = "sumshift_google_signup"
+GOOGLE_FLOW_SECONDS = 10 * 60
 MAX_REQUEST_BYTES = 4096
 AUTH_ATTEMPT_LIMIT = 20
 AUTH_ATTEMPT_WINDOW = 60
@@ -38,6 +47,7 @@ TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 MAX_SAFE_INTEGER = 2**53 - 1
 LEADERBOARD_PAGE_SIZE = 25
 ASSIST_LIMIT = 3
+USERNAME_GUIDANCE = "Use 3–24 letters, numbers, underscores, or hyphens. Start with a letter or number."
 # Each URL maps to an explicit asset under ROOT. Requests cannot name database
 # files or arbitrary paths within the checkout.
 STATIC_FILES = {
@@ -84,6 +94,29 @@ def password_digest(password, salt):
 def token_digest(token):
     """Map a random bearer token to the value stored in SQLite."""
     return hashlib.sha256(token.encode("ascii")).digest()
+
+
+def google_parameters(query):
+    if len(query) > MAX_REQUEST_BYTES:
+        raise ValueError("The Google sign-in query is too large.")
+    return parse_qs(query, keep_blank_values=True, max_num_fields=12)
+
+
+def google_return_path(value, outcome=None):
+    """Build a relative redirect that can reopen the same Daily Challenge."""
+    path, query = "/", {}
+    try:
+        target = urlsplit(value)
+        if not (target.scheme or target.netloc or target.fragment) and target.path in {"/", "/index.html"}:
+            path = target.path
+            days = google_parameters(target.query).get("daily", [])
+            if len(days) == 1 and date.fromisoformat(days[0]).isoformat() == days[0]:
+                query["daily"] = days[0]
+    except ValueError:
+        pass
+    if outcome:
+        query["auth"] = outcome
+    return f"{path}?{urlencode(query)}" if query else path
 
 
 def is_game_count(value):
@@ -206,6 +239,26 @@ class AccountStore:
                     best INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS account_progress_best ON account_progress(best DESC);
+                CREATE TABLE IF NOT EXISTS google_identities (
+                    subject TEXT PRIMARY KEY NOT NULL,
+                    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS google_attempts (
+                    token_digest BLOB PRIMARY KEY NOT NULL,
+                    state_digest BLOB NOT NULL,
+                    nonce TEXT NOT NULL,
+                    verifier TEXT NOT NULL,
+                    return_path TEXT NOT NULL,
+                    previous_session BLOB,
+                    expires_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS google_attempts_expiry ON google_attempts(expires_at);
+                CREATE TABLE IF NOT EXISTS google_signups (
+                    token_digest BLOB PRIMARY KEY NOT NULL,
+                    subject TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS google_signups_expiry ON google_signups(expires_at);
                 """
             )
 
@@ -363,14 +416,119 @@ class AccountStore:
                 "SELECT id, username, salt, password_digest FROM users WHERE username_key = ?",
                 (username.lower(),),
             ).fetchone()
-            # Run the same digest operation for an unknown username before
-            # returning the same credential error used for a wrong password.
-            salt, expected = user[2:] if user else (self.dummy_salt, self.dummy_digest)
+            # Google-only accounts have an empty salt. Run the same dummy digest
+            # for those accounts as for an unknown username.
+            has_password = user is not None and bool(user[2])
+            salt, expected = user[2:] if has_password else (self.dummy_salt, self.dummy_digest)
             matched = hmac.compare_digest(password_digest(password, salt), expected)
-            if user is None or not matched:
+            if not has_password or not matched:
                 raise RequestError(HTTPStatus.UNAUTHORIZED, "Incorrect username or password.")
             token = self.new_session(db, user[0], previous_session)
         return {"username": user[1]}, token
+
+    def start_google_attempt(self, return_path, previous_session, previous_attempt, previous_signup):
+        token = secrets.token_urlsafe(32)
+        state = secrets.token_urlsafe(32)
+        nonce = secrets.token_urlsafe(32)
+        verifier = secrets.token_urlsafe(32)
+        now = int(time.time())
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM google_attempts WHERE expires_at <= ? OR token_digest = ?", (now, previous_attempt))
+            db.execute("DELETE FROM google_signups WHERE expires_at <= ? OR token_digest = ?", (now, previous_signup))
+            db.execute(
+                """
+                INSERT INTO google_attempts
+                    (token_digest, state_digest, nonce, verifier, return_path, previous_session, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (token_digest(token), token_digest(state), nonce, verifier, return_path, previous_session, now + GOOGLE_FLOW_SECONDS),
+            )
+        return token, state, nonce, verifier
+
+    def consume_google_attempt(self, attempt, state):
+        if attempt is None or not TOKEN_PATTERN.fullmatch(state):
+            return None
+        with closing(self.connect()) as db, db:
+            # Consume only a state that matches this browser. Release the write
+            # lock before exchanging the code with Google.
+            db.execute("BEGIN IMMEDIATE")
+            record = db.execute(
+                """
+                SELECT nonce, verifier, return_path, previous_session FROM google_attempts
+                WHERE token_digest = ? AND state_digest = ? AND expires_at > ?
+                """,
+                (attempt, token_digest(state), int(time.time())),
+            ).fetchone()
+            if record is not None:
+                db.execute("DELETE FROM google_attempts WHERE token_digest = ?", (attempt,))
+        return record
+
+    def google_account(self, db, subject):
+        return db.execute(
+            """
+            SELECT users.id, users.username FROM google_identities
+            JOIN users ON google_identities.user_id = users.id WHERE google_identities.subject = ?
+            """,
+            (subject,),
+        ).fetchone()
+
+    def sign_in_or_start_google_signup(self, subject, previous_session):
+        now = int(time.time())
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            user = self.google_account(db, subject)
+            if user is not None:
+                return self.new_session(db, user[0], previous_session), None
+            signup = secrets.token_urlsafe(32)
+            db.execute("DELETE FROM google_signups WHERE expires_at <= ?", (now,))
+            db.execute(
+                "INSERT INTO google_signups (token_digest, subject, expires_at) VALUES (?, ?, ?)",
+                (token_digest(signup), subject, now + GOOGLE_FLOW_SECONDS),
+            )
+        return None, signup
+
+    def google_signup_pending(self, signup):
+        if signup is None:
+            return False
+        with closing(self.connect()) as db:
+            return db.execute(
+                "SELECT 1 FROM google_signups WHERE token_digest = ? AND expires_at > ?",
+                (signup, int(time.time())),
+            ).fetchone() is not None
+
+    def complete_google_signup(self, signup, username, previous_session):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            verified = db.execute(
+                "SELECT subject FROM google_signups WHERE token_digest = ? AND expires_at > ?",
+                (signup, int(time.time())),
+            ).fetchone()
+            if verified is None:
+                raise RequestError(HTTPStatus.UNAUTHORIZED, "Google sign-up expired. Continue with Google again.")
+            subject = verified[0]
+            user = self.google_account(db, subject)
+            if user is None:
+                created = db.execute(
+                    """
+                    INSERT INTO users (username, username_key, salt, password_digest)
+                    VALUES (?, ?, ?, ?) ON CONFLICT(username_key) DO NOTHING
+                    """,
+                    (username, username.lower(), b"", b""),
+                )
+                if created.rowcount == 0:
+                    raise RequestError(HTTPStatus.CONFLICT, "That username is already taken.")
+                user = created.lastrowid, username
+                db.execute("INSERT INTO google_identities (subject, user_id) VALUES (?, ?)", (subject, user[0]))
+            # A second browser may have finished signup for this Google subject.
+            # The first account and its chosen username continue to own the save.
+            db.execute("DELETE FROM google_signups WHERE token_digest = ?", (signup,))
+            token = self.new_session(db, user[0], previous_session)
+        return {"username": user[1]}, token
+
+    def cancel_google_signup(self, signup):
+        if signup is not None:
+            with closing(self.connect()) as db, db:
+                db.execute("DELETE FROM google_signups WHERE token_digest = ?", (signup,))
 
     def logout(self, session):
         if session is not None:
@@ -381,15 +539,33 @@ class AccountStore:
 class SumshiftServer(ThreadingHTTPServer):
     """Wire threaded HTTP requests to the account store and daily worker."""
 
-    def __init__(self, port, database, node=None):
+    def __init__(self, port, database, node=None, google=None):
         self.accounts = AccountStore(database)
         self.daily = DailyChallenge(database, node)
         # These process-wide limits bound concurrent password derivations and
         # the number of authentication attempts admitted in a rolling window.
         self.auth_slots = BoundedSemaphore(2)
+        self.google_slots = BoundedSemaphore(2)
         self.attempts = deque()
         self.attempts_lock = Lock()
         super().__init__((HOST, port), SumshiftHandler)
+        try:
+            if google is None:
+                google = GoogleOAuth.from_environment(self.server_port)
+                if google is not None:
+                    callback = urlsplit(google.redirect_uri)
+                    if (
+                        callback.scheme != "http" or callback.hostname not in {HOST, "localhost"}
+                        or (callback.port or 80) != self.server_port
+                    ):
+                        raise GoogleOAuthError(
+                            "SUMSHIFT_GOOGLE_REDIRECT_URI must use http://127.0.0.1 or http://localhost "
+                            f"on this server's port ({self.server_port})."
+                        )
+            self.google = google
+        except GoogleOAuthError:
+            super().server_close()
+            raise
         self.daily.start()
 
     def server_close(self):
@@ -436,12 +612,19 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         # GET and HEAD share the read routes and response metadata. HEAD
         # omits the body. POST is dispatched separately as a write request.
         route, _, query = self.path.partition("?")
+        google_callback = self.command == "GET" and route == GOOGLE_CALLBACK_PATH
         try:
-            self.verify_origin()
+            # Google may redirect from another origin. The callback authenticates
+            # the browser with its one-time state and still requires a local Host.
+            self.verify_origin(check_origin=not google_callback)
             if self.command == "POST":
                 self.handle_post(route)
             elif route == "/api/session":
-                self.send_json(HTTPStatus.OK, {"user": self.server.accounts.session_user(self.session())})
+                self.send_session()
+            elif self.command == "GET" and route == GOOGLE_START_PATH:
+                self.start_google(query)
+            elif google_callback:
+                self.finish_google(query)
             elif route == "/api/progress":
                 self.send_json(HTTPStatus.OK, self.server.accounts.read_progress(self.session()))
             elif route == "/api/leaderboard":
@@ -474,8 +657,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
             raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "Daily Challenge results are temporarily unavailable.") from error
         self.send_json(HTTPStatus.OK, report)
 
-    def verify_origin(self):
-        """Require a local Host and the same origin when an Origin is supplied."""
+    def verify_origin(self, check_origin=True):
+        """Require a local Host and check the Origin on same-origin routes."""
         hosts = self.headers.get_all("Host", [])
         port = self.server.server_port
         allowed = {f"localhost:{port}", f"{HOST}:{port}"}
@@ -484,13 +667,117 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         if len(hosts) != 1 or hosts[0].lower() not in allowed:
             raise RequestError(HTTPStatus.FORBIDDEN, "Open Sumshift at its local server address.")
         origins = self.headers.get_all("Origin", [])
-        if origins and (len(origins) != 1 or origins[0].lower() != f"http://{hosts[0].lower()}"):
+        if check_origin and origins and (len(origins) != 1 or origins[0].lower() != f"http://{hosts[0].lower()}"):
             raise RequestError(HTTPStatus.FORBIDDEN, "This request must come from the Sumshift page.")
+
+    def google_enabled(self):
+        google = self.server.google
+        if google is None:
+            return False
+        configured = urlsplit(google.redirect_uri)
+        current = urlsplit(f"http://{self.headers['Host']}")
+        return configured.scheme == current.scheme and (
+            configured.hostname, configured.port or 80
+        ) == (current.hostname, current.port or 80)
+
+    def require_google(self):
+        if not self.google_enabled():
+            raise RequestError(HTTPStatus.NOT_FOUND, "Google sign-in is unavailable at this address.")
+
+    def send_session(self, cookies=(), signup=None):
+        enabled = self.google_enabled()
+        accounts = self.server.accounts
+        if signup is None:
+            signup = enabled and accounts.google_signup_pending(self.cookie_digest(GOOGLE_SIGNUP_COOKIE))
+        self.send_json(HTTPStatus.OK, {
+            "user": accounts.session_user(self.session()),
+            "googleEnabled": enabled,
+            "googleSignupPending": signup,
+        }, cookies=cookies)
+
+    def start_google(self, query):
+        self.require_google()
+        if self.headers.get("Sec-Fetch-Site") not in {None, "none", "same-origin"}:
+            raise RequestError(HTTPStatus.FORBIDDEN, "This request must come from the Sumshift page.")
+        try:
+            paths = google_parameters(query).get("return_to", ["/"])
+            if len(paths) != 1:
+                raise ValueError("Expected a single return path.")
+        except ValueError as error:
+            raise RequestError(HTTPStatus.BAD_REQUEST, "Invalid Google sign-in request.") from error
+        self.server.admit_auth_attempt()
+        attempt, state, nonce, verifier = self.server.accounts.start_google_attempt(
+            google_return_path(paths[0]), self.session(), self.cookie_digest(GOOGLE_ATTEMPT_COOKIE),
+            self.cookie_digest(GOOGLE_SIGNUP_COOKIE),
+        )
+        self.send_redirect(self.server.google.authorization_url(state, nonce, verifier), (
+            self.google_cookie(GOOGLE_ATTEMPT_COOKIE, attempt),
+            self.google_cookie(GOOGLE_SIGNUP_COOKIE, ""),
+        ))
+
+    def finish_google(self, query):
+        self.require_google()
+        try:
+            params = google_parameters(query)
+        except ValueError:
+            params = {}
+        states = params.get("state", [])
+        accounts = self.server.accounts
+        attempt = None
+        if len(states) == 1:
+            attempt = accounts.consume_google_attempt(self.cookie_digest(GOOGLE_ATTEMPT_COOKIE), states[0])
+        if attempt is None:
+            self.send_redirect(google_return_path("/", "google-error"))
+            return
+
+        nonce, verifier, return_path, previous_session = attempt
+        clear_attempt = self.google_cookie(GOOGLE_ATTEMPT_COOKIE, "")
+        errors, codes = params.get("error", []), params.get("code", [])
+        if errors == ["access_denied"] and not codes:
+            self.send_redirect(google_return_path(return_path, "google-canceled"), (clear_attempt,))
+            return
+        error_path = google_return_path(return_path, "google-error")
+        if errors or len(codes) != 1 or not codes[0] or not self.server.google_slots.acquire(blocking=False):
+            self.send_redirect(error_path, (clear_attempt,))
+            return
+        try:
+            subject = self.server.google.exchange(codes[0], nonce, verifier)
+        except GoogleOAuthError:
+            self.send_redirect(error_path, (clear_attempt,))
+            return
+        finally:
+            self.server.google_slots.release()
+
+        token, signup = accounts.sign_in_or_start_google_signup(subject, previous_session)
+        cookie = self.session_cookie(token) if token else self.google_cookie(GOOGLE_SIGNUP_COOKIE, signup)
+        self.send_redirect(return_path, (clear_attempt, cookie))
+
+    def handle_google_signup(self, route):
+        self.require_google()
+        data = self.read_json()
+        accounts = self.server.accounts
+        signup = self.cookie_digest(GOOGLE_SIGNUP_COOKIE)
+        clear_signup = self.google_cookie(GOOGLE_SIGNUP_COOKIE, "")
+        if route == GOOGLE_CANCEL_PATH:
+            accounts.cancel_google_signup(signup)
+            self.send_session(cookies=(clear_signup,), signup=False)
+            return
+
+        username = data.get("username")
+        if not isinstance(username, str) or not USERNAME_PATTERN.fullmatch(username):
+            raise RequestError(HTTPStatus.BAD_REQUEST, USERNAME_GUIDANCE)
+        user, token = accounts.complete_google_signup(signup, username, self.session())
+        self.send_json(HTTPStatus.CREATED, {
+            "user": user, "googleEnabled": True, "googleSignupPending": False,
+        }, cookies=(self.session_cookie(token), clear_signup))
 
     def handle_post(self, route):
         if route == "/api/progress":
             status, progress = self.server.accounts.save_progress(self.session(), self.read_json())
             self.send_json(status, progress)
+            return
+        if route in {GOOGLE_COMPLETE_PATH, GOOGLE_CANCEL_PATH}:
+            self.handle_google_signup(route)
             return
         if route not in {"/api/register", "/api/login", "/api/logout"}:
             raise RequestError(HTTPStatus.NOT_FOUND, "Page not found.")
@@ -546,10 +833,7 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         username, password = data.get("username"), data.get("password")
         username_valid = isinstance(username, str) and USERNAME_PATTERN.fullmatch(username)
         if not username_valid and register:
-            raise RequestError(
-                HTTPStatus.BAD_REQUEST,
-                "Use 3–24 letters, numbers, underscores, or hyphens. Start with a letter or number.",
-            )
+            raise RequestError(HTTPStatus.BAD_REQUEST, USERNAME_GUIDANCE)
         encoded = None
         if isinstance(password, str) and 15 <= len(password) <= 128:
             try:
@@ -564,26 +848,45 @@ class SumshiftHandler(BaseHTTPRequestHandler):
 
     def session(self):
         """Read the session cookie and return its digest for a database lookup."""
+        return self.cookie_digest(SESSION_COOKIE)
+
+    def cookie_digest(self, name):
         cookies = SimpleCookie()
         try:
             cookies.load(self.headers.get("Cookie", ""))
         except CookieError:
             return None
-        cookie = cookies.get(SESSION_COOKIE)
+        cookie = cookies.get(name)
         return token_digest(cookie.value) if cookie and TOKEN_PATTERN.fullmatch(cookie.value) else None
+
+    @staticmethod
+    def session_cookie(token):
+        age = SESSION_SECONDS if token else 0
+        return f"{SESSION_COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"
+
+    @staticmethod
+    def google_cookie(name, token):
+        # A cross-site top-level callback needs Lax for the attempt cookie.
+        # Pending signups must also be visible to the session-status endpoint.
+        path = GOOGLE_AUTH_PATH if name == GOOGLE_ATTEMPT_COOKIE else "/api"
+        age = GOOGLE_FLOW_SECONDS if token else 0
+        return f"{name}={token}; Path={path}; Max-Age={age}; HttpOnly; SameSite=Lax"
 
     def send_user(self, status, user, token):
         # Keep the token in an HTTP-only cookie. Logout expires that cookie
         # and returns the same user envelope as login and registration.
-        age = SESSION_SECONDS if token else 0
-        cookie = f"{SESSION_COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"
-        self.send_json(status, {"user": user}, {"Set-Cookie": cookie})
+        self.send_json(status, {"user": user}, cookies=(self.session_cookie(token),))
 
-    def send_json(self, status, data, headers=None):
+    def send_redirect(self, location, cookies=()):
+        self.send_body(HTTPStatus.SEE_OTHER, "text/plain", b"", {
+            "Location": location, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+        }, cookies=cookies)
+
+    def send_json(self, status, data, headers=None, cookies=()):
         body = json.dumps(data).encode("utf-8")
-        self.send_body(status, "application/json", body, {"Cache-Control": "no-store", **(headers or {})})
+        self.send_body(status, "application/json", body, {"Cache-Control": "no-store", **(headers or {})}, cookies=cookies)
 
-    def send_body(self, status, content_type, body, headers):
+    def send_body(self, status, content_type, body, headers, cookies=()):
         self.send_response(status)
         self.send_header("Content-Type", f"{content_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -591,14 +894,16 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         for name, value in headers.items():
             self.send_header(name, value)
+        for cookie in cookies:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
 
-def make_server(port=8000, database=DEFAULT_DB, node=None):
+def make_server(port=8000, database=DEFAULT_DB, node=None, google=None):
     """Create a loopback server, optionally with a separate database or port."""
-    return SumshiftServer(port, database, node)
+    return SumshiftServer(port, database, node, google)
 
 
 def main():
@@ -609,7 +914,11 @@ def main():
     options = parser.parse_args()
     if not 0 <= options.port <= 65535:
         parser.error("--port must be between 0 and 65535")
-    with make_server(options.port, options.db, options.node) as server:
+    try:
+        server = make_server(options.port, options.db, options.node)
+    except GoogleOAuthError as error:
+        parser.error(str(error))
+    with server:
         if server.daily.node is None:
             print("Set --node or add Node.js to PATH to generate Daily Challenge results.", file=sys.stderr)
         print(f"Sumshift is running at http://{HOST}:{server.server_port}/", flush=True)

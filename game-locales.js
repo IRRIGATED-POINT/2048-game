@@ -126,6 +126,14 @@ globalThis.SumshiftGameMessages = {
         "15～128 文字にしてください。",
     ],
     "account.signedInName": ["当前账号：", "Sesión iniciada como ", "Connecté en tant que ", "ログイン中："],
+    "account.googleContinue": ["使用 Google 继续", "Continuar con Google", "Continuer avec Google", "Google で続行"],
+    "account.googleCancel": ["使用其他登录方式", "Usar otro método de inicio de sesión", "Utiliser une autre méthode de connexion", "別のログイン方法を使う"],
+    "account.googleUsernameNote": [
+        "请选择其他玩家会在排行榜上看到的用户名。",
+        "Elige el nombre de usuario que verán los demás jugadores en la clasificación.",
+        "Choisissez le nom d’utilisateur que les autres joueurs verront dans le classement.",
+        "ランキングで他のプレイヤーに表示されるユーザー名を選んでください。",
+    ],
     "server.run": ["请运行 ", "Ejecuta ", "Exécutez ", "次のコマンドを実行してください："],
 };
 
@@ -222,6 +230,7 @@ Object.assign(globalThis.SumshiftGameMessages, {
     "Last move undone. Score {score}.": ["已撤销上一步，得分 {score}。","Se deshizo el último movimiento. Puntuación {score}.","Dernier coup annulé. Score de {score}.","直前の手を取り消しました。スコアは{score}点です。"],
     "Game resumed. Score {score}.": ["游戏已继续，得分 {score}。","Se reanudó la partida. Puntuación {score}.","Partie reprise. Score de {score}.","ゲームを再開しました。スコアは{score}点です。"],
     "Create account": ["创建账户","Crear cuenta","Créer un compte","アカウントを作成"],
+    "Choose a username": ["选择用户名","Elige un nombre de usuario","Choisissez un nom d’utilisateur","ユーザー名を選ぶ"],
     "Sign in": ["登录","Iniciar sesión","Se connecter","ログイン"],
     "Account for {username}": ["{username} 的账户","Cuenta de {username}","Compte de {username}","{username}のアカウント"],
     "Sign in or create an account": ["登录或创建账户","Iniciar sesión o crear una cuenta","Se connecter ou créer un compte","ログインまたはアカウントを作成"],
@@ -237,6 +246,9 @@ Object.assign(globalThis.SumshiftGameMessages, {
     "Signed in as {username}.": ["已登录为 {username}。","Has iniciado sesión como {username}.","Vous êtes connecté avec le compte {username}.","{username}としてログインしました。"],
     "Signed out.": ["已退出登录。","Has cerrado sesión.","Vous êtes déconnecté.","ログアウトしました。"],
     "Could not reach the account server. Try again.": ["无法连接账户服务器。请重试。","No se pudo conectar con el servidor de cuentas. Inténtalo de nuevo.","Impossible de joindre le serveur de comptes. Réessayez.","アカウントサーバーに接続できませんでした。もう一度お試しください。"],
+    "Google sign-in was canceled.": ["已取消 Google 登录。","Se canceló el inicio de sesión con Google.","La connexion avec Google a été annulée.","Google でのログインがキャンセルされました。"],
+    "Could not complete Google sign-in. Try again.": ["无法完成 Google 登录。请重试。","No se pudo completar el inicio de sesión con Google. Inténtalo de nuevo.","La connexion avec Google a échoué. Réessayez.","Google でログインできませんでした。もう一度お試しください。"],
+    "Google sign-up expired. Continue with Google again.": ["Google 注册已超时。请重新使用 Google 继续。","El registro con Google ha caducado. Vuelve a continuar con Google.","L’inscription avec Google a expiré. Continuez de nouveau avec Google.","Google での登録が期限切れになりました。もう一度 Google で続行してください。"],
     "Use 3–24 letters, numbers, hyphens, or underscores. Start with a letter or number.": ["请使用 3–24 个英文字母、数字、连字符或下划线，并以字母或数字开头。","Usa de 3 a 24 caracteres: letras de la A a la Z, números, guiones o guiones bajos. Empieza con una letra o un número.","Utilisez 3 à 24 caractères parmi les lettres de A à Z, les chiffres, les tirets et les traits de soulignement. Commencez par une lettre ou un chiffre.","半角英数字、ハイフン、アンダースコアを使い、3〜24文字で入力してください。先頭は英数字にしてください。"],
     "Use 3–24 letters, numbers, underscores, or hyphens. Start with a letter or number.": ["请使用 3–24 个英文字母、数字、连字符或下划线，并以字母或数字开头。","Usa de 3 a 24 caracteres: letras de la A a la Z, números, guiones o guiones bajos. Empieza con una letra o un número.","Utilisez 3 à 24 caractères parmi les lettres de A à Z, les chiffres, les tirets et les traits de soulignement. Commencez par une lettre ou un chiffre.","半角英数字、ハイフン、アンダースコアを使い、3〜24文字で入力してください。先頭は英数字にしてください。"],
     "Enter your password.": ["请输入密码。","Escribe tu contraseña.","Saisissez votre mot de passe.","パスワードを入力してください。"],
