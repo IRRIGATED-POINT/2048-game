@@ -1,5 +1,9 @@
 """Serve the local Sumshift game using Python and SQLite."""
 
+# The browser plays each round. This loopback server serves the game assets,
+# manages accounts and saved rounds, and exposes the Daily Challenge archive.
+# The Daily Challenge worker runs separately from request handling.
+
 import argparse
 from collections import deque
 from contextlib import closing
@@ -34,6 +38,8 @@ TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 MAX_SAFE_INTEGER = 2**53 - 1
 LEADERBOARD_PAGE_SIZE = 25
 ASSIST_LIMIT = 3
+# Each URL maps to an explicit asset under ROOT. Requests cannot name database
+# files or arbitrary paths within the checkout.
 STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
@@ -60,6 +66,8 @@ STATIC_FILES = {
 
 
 class RequestError(Exception):
+    """Carry an HTTP status and a client-safe message out of a handler."""
+
     def __init__(self, status, message, retry_after=None):
         super().__init__(message)
         self.status = status
@@ -67,16 +75,20 @@ class RequestError(Exception):
 
 
 def password_digest(password, salt):
+    """Derive the stored password digest with the user's scrypt salt."""
     return hashlib.scrypt(
         password, salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32
     )
 
 
 def token_digest(token):
+    """Map a random bearer token to the value stored in SQLite."""
     return hashlib.sha256(token.encode("ascii")).digest()
 
 
 def is_game_count(value):
+    # Scores, move counts and revisions travel through JavaScript numbers.
+    # An exact type check excludes Python booleans from these integer fields.
     return type(value) is int and 0 <= value <= MAX_SAFE_INTEGER
 
 
@@ -85,6 +97,7 @@ def is_game_tile(value):
 
 
 def leaderboard_page(query):
+    """Read one bounded, positive page number, defaulting to the first."""
     invalid_page = "Choose a valid leaderboard page."
     try:
         pages = parse_qs(query, keep_blank_values=True, max_num_fields=10).get("page", ["1"])
@@ -96,6 +109,7 @@ def leaderboard_page(query):
 
 
 def game_snapshot(value):
+    """Project a browser snapshot onto the fields shared with the game engine."""
     if not isinstance(value, dict):
         return None
     board = value.get("board")
@@ -116,6 +130,11 @@ def game_snapshot(value):
 
 
 def game_progress(value):
+    """Validate and normalize the current round, undo state and best score.
+
+    The browser supplies its completed state. These checks enforce the stored
+    shape and consistency of the fields without replaying each move.
+    """
     if not isinstance(value, dict):
         return None
     round_state = value.get("round")
@@ -126,6 +145,7 @@ def game_progress(value):
     rewind_used = round_state.get("rewindUsed")
     if not isinstance(rewind_used, bool) or not {"lastSpawn", "previous"} <= round_state.keys():
         return None
+    # Saves from before strategy assists were added restore all three uses.
     assists_used = round_state.get("assistsUsed", 0)
     if not is_game_count(assists_used) or assists_used > ASSIST_LIMIT:
         return None
@@ -156,6 +176,8 @@ def game_progress(value):
 
 
 class AccountStore:
+    """Store accounts, sessions and one revisioned round per user in SQLite."""
+
     def __init__(self, database):
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
@@ -188,11 +210,14 @@ class AccountStore:
             )
 
     def connect(self):
+        # Requests can run concurrently. Each operation owns its connection,
+        # including the connection-local foreign-key setting.
         db = sqlite3.connect(self.database)
         db.execute("PRAGMA foreign_keys = ON")
         return db
 
     def session_account(self, db, session):
+        """Resolve a digested cookie token to a currently signed-in account."""
         if session is None:
             return None
         return db.execute(
@@ -212,6 +237,7 @@ class AccountStore:
         return {"username": user[1]} if user else None
 
     def progress_record(self, db, user_id, username):
+        """Return the saved round or revision zero for an account's first save."""
         saved = db.execute(
             "SELECT revision, round_json, best FROM account_progress WHERE user_id = ?", (user_id,)
         ).fetchone()
@@ -223,6 +249,7 @@ class AccountStore:
 
     def read_progress(self, session):
         with closing(self.connect()) as db, db:
+            # Resolve the session and read the round from one database snapshot.
             db.execute("BEGIN")
             user = self.session_account(db, session)
             if user is None:
@@ -230,7 +257,10 @@ class AccountStore:
             return self.progress_record(db, *user)
 
     def leaderboard(self, page):
+        """Rank saved best scores across accounts, with shared ranks for ties."""
         with closing(self.connect()) as db:
+            # Username orders rows within a tie. Fetch one extra row to decide
+            # whether another page exists without running a separate count.
             rows = db.execute(
                 """
                 SELECT RANK() OVER (ORDER BY account_progress.best DESC),
@@ -251,7 +281,14 @@ class AccountStore:
         }
 
     def save_progress(self, session, data):
+        """Apply a save against the browser's last known revision.
+
+        A stale revision receives the current round. A higher reported best
+        score can still merge into that round's record, advancing its revision.
+        """
         with closing(self.connect()) as db, db:
+            # Take the write lock before reading the current revision, so two
+            # tabs cannot both update a round against the same revision.
             db.execute("BEGIN IMMEDIATE")
             user = self.session_account(db, session)
             if user is None or data.get("username") != user[1]:
@@ -290,6 +327,7 @@ class AccountStore:
             return HTTPStatus.OK, {"username": username, "revision": next_revision, "progress": progress}
 
     def new_session(self, db, user_id, previous_session):
+        """Refresh the presented session and return a new cookie token."""
         now = int(time.time())
         token = secrets.token_urlsafe(32)
         db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
@@ -302,6 +340,8 @@ class AccountStore:
         return token
 
     def register(self, username, password, previous_session):
+        # Store the original spelling for display and use a lowercase key for
+        # account lookup. Registration and session creation commit together.
         salt = secrets.token_bytes(16)
         digest = password_digest(password, salt)
         with closing(self.connect()) as db, db:
@@ -323,6 +363,8 @@ class AccountStore:
                 "SELECT id, username, salt, password_digest FROM users WHERE username_key = ?",
                 (username.lower(),),
             ).fetchone()
+            # Run the same digest operation for an unknown username before
+            # returning the same credential error used for a wrong password.
             salt, expected = user[2:] if user else (self.dummy_salt, self.dummy_digest)
             matched = hmac.compare_digest(password_digest(password, salt), expected)
             if user is None or not matched:
@@ -337,9 +379,13 @@ class AccountStore:
 
 
 class SumshiftServer(ThreadingHTTPServer):
+    """Wire threaded HTTP requests to the account store and daily worker."""
+
     def __init__(self, port, database, node=None):
         self.accounts = AccountStore(database)
         self.daily = DailyChallenge(database, node)
+        # These process-wide limits bound concurrent password derivations and
+        # the number of authentication attempts admitted in a rolling window.
         self.auth_slots = BoundedSemaphore(2)
         self.attempts = deque()
         self.attempts_lock = Lock()
@@ -351,6 +397,7 @@ class SumshiftServer(ThreadingHTTPServer):
         super().server_close()
 
     def admit_auth_attempt(self):
+        """Claim a slot in the rolling rate limit using the monotonic clock."""
         with self.attempts_lock:
             now = time.monotonic()
             while self.attempts and self.attempts[0] <= now - AUTH_ATTEMPT_WINDOW:
@@ -366,6 +413,8 @@ class SumshiftServer(ThreadingHTTPServer):
 
 
 class SumshiftHandler(BaseHTTPRequestHandler):
+    """Serve game assets and JSON requests within the local server origin."""
+
     server_version = "Sumshift"
     sys_version = ""
     timeout = 10
@@ -384,6 +433,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         pass
 
     def dispatch(self):
+        # GET and HEAD share the read routes and response metadata. HEAD
+        # omits the body. POST is dispatched separately as a write request.
         route, _, query = self.path.partition("?")
         try:
             self.verify_origin()
@@ -412,6 +463,7 @@ class SumshiftHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "Accounts are temporarily unavailable."})
 
     def send_daily_results(self, query):
+        """Serve stored daily results without starting a simulation in the request."""
         try:
             selected = daily_date(query)
         except ValueError as error:
@@ -423,6 +475,7 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         self.send_json(HTTPStatus.OK, report)
 
     def verify_origin(self):
+        """Require a local Host and the same origin when an Origin is supplied."""
         hosts = self.headers.get_all("Host", [])
         port = self.server.server_port
         allowed = {f"localhost:{port}", f"{HOST}:{port}"}
@@ -463,6 +516,7 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         self.send_user(HTTPStatus.CREATED if register else HTTPStatus.OK, user, token)
 
     def read_json(self):
+        """Read one bounded, length-delimited UTF-8 JSON object."""
         if self.headers.get_content_type() != "application/json":
             raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send a JSON request.")
         lengths = self.headers.get_all("Content-Length", [])
@@ -487,6 +541,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         return data
 
     def credentials(self, data, register):
+        # Registration returns field-specific guidance. Login uses a single
+        # failure message for malformed and incorrect credentials.
         username, password = data.get("username"), data.get("password")
         username_valid = isinstance(username, str) and USERNAME_PATTERN.fullmatch(username)
         if not username_valid and register:
@@ -507,6 +563,7 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         return username, encoded
 
     def session(self):
+        """Read the session cookie and return its digest for a database lookup."""
         cookies = SimpleCookie()
         try:
             cookies.load(self.headers.get("Cookie", ""))
@@ -516,6 +573,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
         return token_digest(cookie.value) if cookie and TOKEN_PATTERN.fullmatch(cookie.value) else None
 
     def send_user(self, status, user, token):
+        # Keep the token in an HTTP-only cookie. Logout expires that cookie
+        # and returns the same user envelope as login and registration.
         age = SESSION_SECONDS if token else 0
         cookie = f"{SESSION_COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"
         self.send_json(status, {"user": user}, {"Set-Cookie": cookie})
@@ -538,6 +597,7 @@ class SumshiftHandler(BaseHTTPRequestHandler):
 
 
 def make_server(port=8000, database=DEFAULT_DB, node=None):
+    """Create a loopback server, optionally with a separate database or port."""
     return SumshiftServer(port, database, node)
 
 

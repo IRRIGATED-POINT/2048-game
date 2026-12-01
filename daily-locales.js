@@ -1,3 +1,5 @@
+// Daily Challenge strings use the same zh-CN, es, fr, ja order as the game catalog.
+// English comes from the page markup or the result controller's fallback text.
 globalThis.SumshiftDailyMessages = {
   'daily.title': ['每日挑战', 'Reto diario', 'Défi du jour', 'デイリーチャレンジ'],
   'daily.pageTitle': ['每日挑战 · Sumshift', 'Reto diario · Sumshift', 'Défi du jour · Sumshift', 'デイリーチャレンジ · Sumshift'],

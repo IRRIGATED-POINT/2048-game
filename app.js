@@ -1,6 +1,9 @@
 (() => {
     "use strict";
 
+    // Connects the pure game engine to the DOM, input, animation, and the active save.
+    // Both regular play and the Daily Challenge use this controller. The challenge
+    // supplies a date-specific save and random streams through the shared modules.
     const engine = globalThis.SumshiftEngine;
     const strategies = globalThis.SumshiftStrategies;
     const progress = globalThis.SumshiftProgress;
@@ -72,6 +75,8 @@
     let capturingDirection = null;
     let controlStatus = null;
 
+    // Normalize printable keys for case-insensitive matching. Named arrow keys
+    // remain distinct from printable arrow characters a keyboard might produce.
     function normalizeKey(key) {
         if (arrowLabels.has(key)) {
             return key;
@@ -83,6 +88,8 @@
         return printableKey.test(lower) ? lower : key;
     }
 
+    // The custom mapping survives preset changes. Reject the whole stored mapping
+    // if one direction is missing or two directions claim the same key.
     function loadControls() {
         const defaults = { preset: "both", custom: keyboardPresets.arrows };
         try {
@@ -165,6 +172,8 @@
         renderKeyboardControls();
     }
 
+    // Treat browser and server saves as inputs. An invalid round starts fresh,
+    // and a restored best score must include the score of the active round.
     function normalizeProgress(saved) {
         const round = engine.isValidState(saved?.round) ? saved.round : createRound();
         const savedBest = Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
@@ -184,6 +193,8 @@
 
     let { round: state, best } = normalizeProgress(progress.loadGuest());
 
+    // These are fixed cells in row-major order. A temporary animation layer moves
+    // copies of the tiles while these cells continue to represent their positions.
     function createTiles(grid) {
         const cells = state.board.map(() => {
             const cell = document.createElement("div");
@@ -206,6 +217,8 @@
     let displayedScore = state.score;
     let lastAnnouncement = null;
 
+    // Switching saves invalidates gestures, queued moves, and previews calculated
+    // for the outgoing board.
     function stopInput() {
         cancelMotion();
         hidePreview();
@@ -256,6 +269,8 @@
         }
     }
 
+    // Give occupied tiles both their value and one-based coordinates in the
+    // accessible name. Empty cells still occupy space in the visual grid.
     function renderTile(tile, value, index) {
         tile.dataset.value = value;
         tile.textContent = value || "";
@@ -312,6 +327,8 @@
         }
     }
 
+    // Commit and save the logical move immediately. The visual board can continue
+    // showing the previous position until its slide animation finishes.
     function setState(next) {
         hidePreview();
         state = next;
@@ -325,6 +342,8 @@
         render(options);
     }
 
+    // Capture the values with the announcement so a language change can translate
+    // the same event even if the currently displayed board has moved on.
     function announce(message) {
         lastAnnouncement = { message, score: state.score, moves: state.moves };
         renderAnnouncement();
@@ -388,6 +407,8 @@
         }
     }
 
+    // A canceled animation may still settle its promises. The identity check keeps
+    // callbacks for an older slide from repainting a restored or restarted game.
     function settleSlide(motion) {
         if (activeMotion !== motion) {
             return;
@@ -408,6 +429,8 @@
         }, settleDuration);
     }
 
+    // Draw one piece for each incoming tile, so both pieces of a merge travel to
+    // the same cell before the final merged tile and new spawn are shown.
     function startSlide({ movements, mergedIndices }) {
         // Grid offsets stay fixed while a previous tile is still scaling into place.
         const cells = tiles.map(tile => ({
@@ -452,6 +475,8 @@
         Promise.allSettled(animations.map(animation => animation.finished)).then(() => settleSlide(motion));
     }
 
+    // Manual input can replace the one buffered direction during a slide. Assists
+    // wait for the board to settle so their recommendation uses the next state.
     function move(direction, assisted = false) {
         if (loadingProgress || isDialogOpen() || engine.getStatus(state) !== "playing") {
             return false;
@@ -463,6 +488,8 @@
             return false;
         }
 
+        // Index the Daily spawn by the number of completed moves. A retry, reload,
+        // or undo can then reproduce the spawn for the same board and direction.
         const random = dailyChallenge ? daily.moveRandom(dailyChallenge.seed, state.moves) : Math.random;
         const effects = engine.moveWithEffects(state, direction, random, assisted);
         if (effects.state === state) {
@@ -490,6 +517,8 @@
     newGame.addEventListener("click", startNewGame);
     playAgain.addEventListener("click", startNewGame);
 
+    // The preview and assist share one recommendation for this immutable board
+    // and selected strategy. Only executing the move can spend the assist.
     function recommendedMove() {
         const board = state.board;
         const strategy = assistStrategy.value;
@@ -515,6 +544,8 @@
         assistPreviewButton.setAttribute("aria-expanded", "false");
     }
 
+    // Render a second board from the engine's slide result before a tile spawns.
+    // This path leaves the live board, assist quota, and save untouched.
     function showPreview() {
         const direction = recommendedMove();
         const preview = direction && engine.previewMove(state.board, direction);
@@ -620,6 +651,8 @@
     }
 
     settingsDialog.addEventListener("close", () => updateKeyCapture(null));
+    // Preserve keyboard activation and focus navigation inside Settings. Escape
+    // cancels an active key capture before it can dismiss the whole dialog.
     settingsDialog.addEventListener("keydown", (event) => {
         if (!capturingDirection || event.defaultPrevented || event.isComposing || event.repeat ||
             event.altKey || event.ctrlKey || event.metaKey || modifierKeys.has(event.key)) {
@@ -653,6 +686,8 @@
         updateKeyCapture(null, "Key set for {direction}.", direction);
     });
 
+    // Let dialogs, the strategy selector, and browser shortcuts handle their own
+    // inputs. Only a recognized movement key in a playable round is consumed.
     document.addEventListener("keydown", (event) => {
         if (loadingProgress || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
             event.target === assistStrategy || isDialogOpen()) {
@@ -668,6 +703,8 @@
         }
     });
 
+    // Capture one pointer from the board so the swipe still resolves if it ends
+    // outside the board. A threshold filters taps and the dominant axis wins.
     board.addEventListener("pointerdown", (event) => {
         if (loadingProgress || !event.isPrimary || event.button !== 0 || engine.getStatus(state) !== "playing") {
             return;
@@ -749,5 +786,7 @@
         document.getElementById("regular-game-link").hidden = false;
         labelRoundActions();
     }
+    // Install save callbacks before the deferred account script resolves which
+    // round belongs to the current visitor.
     progress.attach({ restore, setLoading, raiseBest });
 })();

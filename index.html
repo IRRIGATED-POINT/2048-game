@@ -9,6 +9,8 @@
   <link rel="icon" href="data:,">
   <title data-i18n="game.title">Sumshift · 2048 puzzle</title>
   <link rel="stylesheet" href="styles.css">
+  <!-- Deferred scripts execute in order. Load catalogs and engines before the
+       preferences, save, game, and account controllers that consume them. -->
   <script defer src="game-locales.js"></script>
   <script defer src="daily-locales.js"></script>
   <script defer src="i18n.js"></script>
@@ -85,6 +87,8 @@
           <button class="button button-secondary" id="assist-move" type="button"
                   aria-describedby="assist-status" data-i18n="strategy.use" disabled>Use strategy</button>
         </div>
+        <!-- The preview has its own board. app.js fills it from a slide result
+             before the new tile spawns in live play. -->
         <div class="strategy-preview" id="assist-preview" hidden>
           <p class="strategy-preview-result" id="assist-preview-result" role="status"></p>
           <div class="board strategy-preview-board" id="assist-preview-board" role="group"
@@ -104,6 +108,7 @@
 
     <section class="play-area" aria-label="Play area" data-i18n-aria-label="game.playArea">
       <div class="board-frame">
+        <!-- app.js creates the 16 fixed cells and manages the result overlay. -->
         <div id="board" class="board" role="group" aria-label="Game board" data-i18n-aria-label="game.board"
              aria-describedby="controls-hint" tabindex="-1"></div>
         <div id="end-state" class="end-state" role="group"
@@ -142,6 +147,7 @@
     </div>
   </dialog>
 
+  <!-- i18n.js owns language and color preferences. app.js handles movement keys. -->
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="dialog-card">
       <div class="dialog-header">
@@ -157,6 +163,14 @@
           <option value="es" lang="es">Español</option>
           <option value="fr" lang="fr">Français</option>
           <option value="ja" lang="ja">日本語</option>
+        </select>
+      </div>
+      <div class="settings-field">
+        <label for="settings-theme" data-i18n="settings.theme">Color scheme</label>
+        <select class="settings-select" id="settings-theme">
+          <option value="forest" data-i18n="settings.themeForest">Forest</option>
+          <option value="ocean" data-i18n="settings.themeOcean">Ocean</option>
+          <option value="sunset" data-i18n="settings.themeSunset">Sunset</option>
         </select>
       </div>
       <div class="settings-field">

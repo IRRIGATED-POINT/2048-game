@@ -1,6 +1,8 @@
 (() => {
     "use strict";
 
+    // The server supplies ranks, including ties across pages. The browser manages
+    // fetching, rendering, and navigation for the native leaderboard dialog.
     const dialog = document.getElementById("leaderboard-dialog");
     const open = document.getElementById("leaderboard-button");
     const close = document.getElementById("leaderboard-close");
@@ -22,6 +24,8 @@
     let pagePlayers = [];
     let hasMore = false;
     let failedPage = null;
+    // The controller doubles as a request identity so only the active request can
+    // update the dialog, including after close and reopen.
     let currentRequest = null;
     let statusMessage = "";
 
@@ -42,6 +46,8 @@
     function updateControls() {
         const busy = currentRequest !== null;
         pagination.hidden = currentPage <= 1 && !hasMore;
+        // Keep navigation controls focusable while a page loads. The request guard
+        // and page checks enforce the same limits when a player activates them.
         previous.setAttribute("aria-disabled", String(busy || currentPage <= 1));
         next.setAttribute("aria-disabled", String(busy || !hasMore));
         retry.setAttribute("aria-disabled", String(busy));
@@ -58,6 +64,7 @@
     function playerRow(player) {
         const row = document.createElement("tr");
         const rank = row.insertCell();
+        // The username labels the row for screen-reader table navigation.
         const username = document.createElement("th");
         username.scope = "row";
         row.append(username);
@@ -81,6 +88,8 @@
         }
         const request = new AbortController();
         currentRequest = request;
+        // A slow request times out. Closing and reopening the dialog also cancels
+        // requests so a response cannot change a different dialog session.
         const timeout = setTimeout(() => request.abort(), 5000);
         showStatus("Loading scores…");
         updateControls();
@@ -105,6 +114,8 @@
             }
 
             const moveFocus = document.activeElement === retry;
+            // Commit the page only after a successful fetch. A failed request leaves
+            // the previous page visible and remembers the target for Retry.
             currentPage = page;
             pagePlayers = data.players;
             hasMore = data.hasMore;
@@ -116,6 +127,7 @@
                 ? "No saved scores yet. Sign in and play to add yours."
                 : "No saved scores on this page.");
             if (moveFocus) {
+                // Retry is about to be hidden. Keep focus on a visible dialog target.
                 (results.hidden ? close : results).focus();
             }
         } catch {
@@ -144,6 +156,7 @@
         updateControls();
 
         const canFetch = location.protocol === "http:" || location.protocol === "https:";
+        // A direct file open can show the dialog and setup help without requesting an API.
         fileHelp.hidden = canFetch;
         dialog.showModal();
         if (canFetch) {
@@ -173,6 +186,7 @@
         }
     });
     window.addEventListener("sumshift:language", () => {
+        // Format cached ranks and scores again without repeating the page request.
         renderStatus();
         renderPage();
     });

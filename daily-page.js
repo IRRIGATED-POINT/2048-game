@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  // Displays stored simulation reports and links to the current UTC challenge.
+  // The report date can point to an archive while the Play link follows today.
   const strategyLabels = new Map([
     ['corner', ['strategy.corner', 'Corner and snake']],
     ['greedy', ['strategy.greedy', 'Greedy search']],
@@ -29,6 +31,8 @@
   const averages = document.getElementById('daily-averages');
   const detailsList = document.getElementById('daily-runs');
 
+  // A null selection follows the server's current date at the next UTC rollover.
+  // An explicit date keeps the same archived report selected when today changes.
   const dateParam = new URLSearchParams(location.search).get('date');
   let selectedDate = validDate(dateParam) ? dateParam : null;
   let data = null;
@@ -67,6 +71,8 @@
     dateSelect.value = selectedDate ?? data.today;
   }
 
+  // Each algorithm gets a disclosure and a named scroll region. On narrow screens
+  // the table can scroll horizontally without widening the rest of the page.
   function runTable(algorithm, name, open) {
     const details = document.createElement('details');
     details.dataset.algorithm = algorithm.id;
@@ -103,6 +109,7 @@
     return details;
   }
 
+  // Retain expanded rows while the same report is refreshed or translated.
   function renderResults() {
     const openAlgorithms = new Set(data.date === renderedDate
       ? [...detailsList.querySelectorAll('details[open]')].map(details => details.dataset.algorithm)
@@ -141,6 +148,8 @@
         Array.isArray(algorithm.runs) && typeof algorithm.averageScore === 'number');
   }
 
+  // Poll only while today's report is pending. Otherwise wake just after the
+  // next UTC boundary to update the play date and archive choices.
   function scheduleRefresh() {
     const nextMidnight = Date.parse(data.today + 'T00:00:00Z') + 86400000;
     const untilNextDay = Math.max(5000, nextMidnight - Date.now() + 250);
@@ -148,6 +157,8 @@
     refreshTimer = setTimeout(() => void loadResults(true), pendingToday ? 5000 : untilNextDay);
   }
 
+  // Selection changes and scheduled refreshes can overlap. Only the newest
+  // request may replace the report, set the status, or arm another refresh.
   async function loadResults(refresh = false) {
     clearTimeout(refreshTimer);
     const currentRequest = ++requestNumber;

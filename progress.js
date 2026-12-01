@@ -1,6 +1,9 @@
 (() => {
     "use strict";
 
+    // Regular guest rounds live in localStorage. Daily Challenge rounds also stay in
+    // the browser, with keys scoped by date and player. Signed-in regular rounds use
+    // the account API and keep a local cache so play can continue during an outage.
     const engine = globalThis.SumshiftEngine;
     const guestKey = "sumshift.v1";
     const requestedDate = new URLSearchParams(location.search).get("daily");
@@ -57,6 +60,9 @@
     }
 
     function saveCache(account) {
+        // Revision is the last server version we know. Pending flags unsaved work.
+        // Sent keeps the round from a write whose acknowledgment may be lost, even
+        // after subsequent moves have replaced the current local round.
         write(account.key, {
             revision: account.revision,
             progress: account.progress,
@@ -75,12 +81,16 @@
     }
 
     function sameRound(left, right) {
+        // Equal boards can have different undo, spawn, or assist state. Compare those
+        // fields too, and treat pre-assist saves as having used zero assists.
         return sameSnapshot(left, right) && sameSnapshot(left.previous, right.previous) &&
             left.rewindUsed === right.rewindUsed && left.lastSpawn === right.lastSpawn &&
             (left.assistsUsed ?? 0) === (right.assistsUsed ?? 0);
     }
 
     function confirmsSentRound(revision, sent, saved) {
+        // A later server revision with the same round is consistent with a write
+        // that succeeded before its response was lost.
         const round = saved.progress?.round;
         return sent && round && saved.revision > revision && sameRound(sent, round);
     }
@@ -94,12 +104,16 @@
                 options.method = "POST";
                 options.headers = { "Content-Type": "application/json" };
                 options.body = JSON.stringify(payload);
+                // Let the browser attempt to finish a write during page dismissal.
+                // The account cache still covers requests that do not complete.
                 options.keepalive = true;
             }
             const response = await fetch("/api/progress", options);
             if (response.status === 401) {
                 return { signInRequired: true };
             }
+            // A 409 carries the latest account record for reconciliation just like a
+            // success response. Revision zero represents a missing server save.
             if (!response.ok && response.status !== 409) {
                 throw new Error("Account save unavailable.");
             }
@@ -119,6 +133,8 @@
             return;
         }
         selectedUsername = username;
+        // Identity changes select a separate local Daily Challenge save for the same
+        // date. Only regular account games use the server save pipeline below.
         if (dailyChallenge) {
             const key = dailyKey(username);
             write(key, game.restore(read(key)));
@@ -154,14 +170,18 @@
         const cached = validRevision(candidate?.revision) && validProgress(candidate.progress)
             ? candidate : null;
         const remote = await request(username).catch(() => null);
+        // A sign-in or sign-out may have selected a different save while this was in flight.
         if (active !== account) {
             return;
         }
         const saved = remote?.signInRequired ? null : remote;
         const sent = engine.isValidState(cached?.sent) ? cached.sent : null;
+        // Restore from cache when the server has no usable save, or when queued local
+        // moves build on the same revision or an earlier round we can confirm landed.
         const useCache = cached && (!saved?.progress || (cached.pending &&
             (cached.revision === saved.revision || confirmsSentRound(cached.revision, sent, saved))));
         const selected = useCache ? cached.progress : saved?.progress;
+        // The round can follow either copy, while the highest known score carries over.
         const restored = selected && {
             round: selected.round,
             best: Math.max(selected.best, cached?.progress.best ?? 0, saved?.progress?.best ?? 0),
@@ -200,6 +220,8 @@
                 });
             } catch {
                 if (active === account) {
+                    // Retry transient failures. Session expiry below waits for the
+                    // player to sign in again with the pending save still cached.
                     showStatus("Account save pending. Retrying…");
                     account.retry = setTimeout(() => void flush(), 5000);
                 }
@@ -219,6 +241,9 @@
 
             if (saved.progress) {
                 const best = Math.max(account.progress.best, saved.progress.best);
+                // A competing revision replaces the board with the server round.
+                // If it confirms our earlier write, preserve newer local moves and
+                // send them against the returned revision. Best stays monotonic.
                 if (saved.conflict && !confirmedEarlier) {
                     account.progress = game.restore({ round: saved.progress.round, best });
                     account.pending = best > saved.progress.best;
@@ -243,6 +268,8 @@
             return Promise.resolve();
         }
         if (!account.inFlight) {
+            // One sender drains pending snapshots for this account. Moves made while
+            // a request is active update account.progress for its next iteration.
             clearTimeout(account.retry);
             showStatus("Saving to your account…");
             account.inFlight = sendPending(account).finally(() => { account.inFlight = null; });
@@ -269,6 +296,8 @@
         dailyChallenge,
         loadGuest,
         attach(handlers) {
+            // The game supplies restore, loading, and score updates. Keep input
+            // gated until authentication selects the initial save context.
             game = handlers;
             game.setLoading(true);
         },

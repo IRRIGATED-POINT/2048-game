@@ -1,10 +1,18 @@
 (() => {
   'use strict';
 
+  /**
+   * Shared rules for live games, move previews, and simulations.
+   * Boards contain 16 cells in row-major order. A zero is an empty cell and
+   * occupied cells hold powers of two. Treat returned boards and round
+   * states as snapshots so the engine can keep earlier boards for undo.
+   */
   const SIZE = 4;
   const CELL_COUNT = SIZE * SIZE;
   const GOAL = 2048;
   const ASSIST_LIMIT = 3;
+  // Each line is a row or column. Offset zero is the edge tiles move toward.
+  // This ordering lets every direction use the same compression and merge pass.
   const positions = new Map([
     ['up', (line, offset) => offset * SIZE + line],
     ['down', (line, offset) => (SIZE - 1 - offset) * SIZE + line],
@@ -12,6 +20,8 @@
     ['right', (line, offset) => line * SIZE + SIZE - 1 - offset],
   ]);
 
+  // Mutates a newly allocated board. Each spawn draws a uniform empty cell,
+  // then uses a separate draw for the 90% chance of a 2 or 10% chance of a 4.
   function spawnTile(board, random) {
     const empty = [];
     for (let index = 0; index < CELL_COUNT; index += 1) {
@@ -24,6 +34,11 @@
     return index;
   }
 
+  /**
+   * Start a round with two tiles. Inject a function returning values in [0, 1)
+   * to reproduce the opening. The round carries score, completed moves, assist
+   * usage, goal acknowledgement, and at most one undo snapshot.
+   */
   function createGame(random = Math.random) {
     const board = Array(CELL_COUNT).fill(0);
     spawnTile(board, random);
@@ -41,6 +56,12 @@
     };
   }
 
+  /**
+   * Slide the board and count merge points before spawning. A null result
+   * means the direction was unknown or the board stayed the same.
+   * Animation data records every source tile, including stationary ones.
+   * The two inputs of a merge share a destination in `mergedIndices`.
+   */
   function slide(board, direction, captureEffects = false) {
     const position = positions.get(direction);
     if (!position) return null;
@@ -70,6 +91,8 @@
           effects?.mergedIndices.push(to);
           value *= 2;
           points += value;
+          // Consume the second source. The merged value stays in the output
+          // and cannot merge again during this slide.
           index += 1;
         }
         result[to] = value;
@@ -81,6 +104,8 @@
     return { board: result, points, ...effects };
   }
 
+  // Strategies use this board-only operation on hypothetical positions.
+  // Previewing draws no random values and leaves the supplied board intact.
   function previewMove(board, direction) {
     return slide(board, direction);
   }
@@ -89,11 +114,14 @@
     return ASSIST_LIMIT - (state.assistsUsed ?? 0);
   }
 
+  // The first 2048 pauses play until the player acknowledges the goal.
+  // After that, any empty cell or matching adjacent pair keeps play going.
   function getStatus({ board, goalAcknowledged }) {
     if (!goalAcknowledged && board.some(value => value >= GOAL)) return 'won';
 
     for (let index = 0; index < CELL_COUNT; index += 1) {
       const value = board[index];
+      // Checking only the right and lower neighbors visits each pair once.
       const hasRightNeighbor = index % SIZE < SIZE - 1;
       const hasLowerNeighbor = index + SIZE < CELL_COUNT;
       if (value === 0 ||
@@ -106,6 +134,12 @@
     return 'lost';
   }
 
+  /**
+   * A legal move commits the slid board, one new tile, and a move count.
+   * If the move cannot proceed, return the original state by reference with
+   * empty effects. Callers use identity to avoid saving or animating no-ops.
+   * An assisted move uses one assist only when the board changes.
+   */
   function moveWithEffects(state, direction, random = Math.random, assisted = false) {
     const canMove = (!assisted || assistsRemaining(state) > 0) && getStatus(state) === 'playing';
     const result = canMove ? slide(state.board, direction, true) : null;
@@ -113,6 +147,8 @@
 
     const { board, points, movements, mergedIndices } = result;
     const lastSpawn = spawnTile(board, random);
+    // Keep just the last playable position. `slide` allocated a new board,
+    // so this snapshot can safely retain the outgoing board by reference.
     const previous = state.rewindUsed ? null : {
       board: state.board,
       score: state.score,
@@ -137,6 +173,8 @@
     return moveWithEffects(state, direction, random).state;
   }
 
+  // Undo restores position and score, while the assist count still records
+  // what the player has used during the round.
   function rewind(state) {
     if (state.rewindUsed || !state.previous) return state;
 
@@ -178,6 +216,10 @@
     );
   }
 
+  /**
+   * Check the shape and internal consistency of a saved round before resuming.
+   * Older saves can omit `assistsUsed`, which the engine treats as zero.
+   */
   function isValidState(value) {
     if (!isSnapshot(value) || typeof value.rewindUsed !== 'boolean') return false;
     if (value.assistsUsed !== undefined && (!isCount(value.assistsUsed) || value.assistsUsed > ASSIST_LIMIT)) {

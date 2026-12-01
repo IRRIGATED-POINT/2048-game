@@ -1,3 +1,4 @@
+/* The Daily Challenge uses the shared theme tokens from styles.css. */
 .daily-main {
   width: min(100% - 3.5rem, 61rem);
   margin: clamp(2rem, 6vw, 4.8rem) auto 0;
@@ -56,7 +57,7 @@
 .daily-results {
   margin-top: clamp(1.8rem, 5vw, 3rem);
   padding: clamp(1rem, 3vw, 1.7rem);
-  border: 1px solid #47604c;
+  border: 1px solid var(--frame-line);
   border-radius: 1.35rem;
   background: var(--panel);
 }
@@ -147,7 +148,7 @@
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: .7rem;
-  background: #1c2b22;
+  background: var(--daily-detail);
 }
 
 .daily-run-list summary {
@@ -162,6 +163,8 @@
   color: var(--accent);
 }
 
+/* Each run table scrolls inside its disclosure so its columns can stay legible
+   without forcing the page to scroll sideways. */
 .daily-table-scroll {
   overflow-x: auto;
   margin: 0 .5rem .5rem;

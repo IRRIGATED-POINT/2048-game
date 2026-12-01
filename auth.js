@@ -1,6 +1,9 @@
 (() => {
     "use strict";
 
+    // The account dialog manages browser interaction with the local server's session API.
+    // The server owns credential checks and session cookies. SumshiftProgress uses the
+    // returned username to select the correct save and manage synchronization.
     const accountButton = document.getElementById("account-button");
     const dialog = document.getElementById("account-dialog");
     const title = document.getElementById("account-title");
@@ -26,14 +29,21 @@
         message.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
 
     const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{2,23}$/;
+    // Opening index.html directly still supports guest play. Only a served copy has
+    // an origin that can answer account requests.
     const canUseServer = location.protocol === "http:" || location.protocol === "https:";
+    // Readiness describes whether the session lookup worked. A ready session can
+    // represent either a guest or a signed-in player, depending on user.
     let readiness = canUseServer ? "checking" : "unavailable";
     let user = null;
     let registering = false;
     let busy = false;
     let errorMessage = "";
+    // Keep startup restoration quiet. Null records an explicit sign-out to announce.
     let lastSignedIn;
 
+    // Project the session and form state into one dialog. Registration also switches
+    // password-manager hints and associates the extra instructions with their inputs.
     function render() {
         const ready = readiness === "ready";
         const showForm = ready && !user;
@@ -77,6 +87,8 @@
         errorMessage = message;
         renderError();
         if (field) {
+            // Field-specific validation identifies the invalid input and moves focus
+            // to it. Server errors without a field leave focus in place.
             field.setAttribute("aria-invalid", "true");
             field.focus();
         }
@@ -91,11 +103,14 @@
     }
 
     function focusDialog() {
+        // While the session is unknown, Close is the only stable action to focus.
         const target = readiness !== "ready" ? close : user ? signOut : username;
         target.focus({ preventScroll: true });
     }
 
     async function request(path, payload) {
+        // Fetch sends the same-origin session cookie automatically. A redirect is
+        // treated as a failed API request so a page cannot be mistaken for JSON.
         const options = {
             credentials: "same-origin",
             cache: "no-store",
@@ -112,6 +127,8 @@
         if (!response.ok) {
             return { error: typeof body?.error === "string" ? body.error : "The account request failed." };
         }
+        // A successful call identifies a player by username or returns an explicit
+        // null user for the guest session.
         if (body?.user !== null && typeof body?.user?.username !== "string") {
             throw new Error("Invalid session response.");
         }
@@ -131,6 +148,8 @@
         } catch {
             readiness = "unavailable";
         }
+        // Authentication selects a save context. Progress owns the fetch and unlocks
+        // the board once the corresponding round has been restored.
         void progress.setAccount(user?.username ?? null);
         render();
         if (dialog.open) {
@@ -144,6 +163,8 @@
         render();
         try {
             if (path === "/api/logout") {
+                // Give the current save a chance to finish while the cookie is valid.
+                // An interrupted write remains in the browser's account cache.
                 await progress.flush();
             }
             const result = await request(path, payload);
@@ -180,6 +201,8 @@
 
     close.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => {
+        // The native dialog also closes on Escape, so clear the password here to
+        // cover both dismissal paths and successful account actions.
         password.value = "";
         showError();
     });
@@ -203,6 +226,7 @@
             showError("Use 3–24 letters, numbers, hyphens, or underscores. Start with a letter or number.", username);
             return;
         }
+        // Count Unicode code points so the browser and Python agree on length.
         const length = Array.from(password.value).length;
         if (length === 0) {
             showError("Enter your password.", password);
@@ -222,6 +246,7 @@
     });
 
     window.addEventListener("sumshift:language", () => {
+        // Render existing state in the new language without resubmitting or clearing the form.
         render();
         renderError();
         renderAnnouncement();

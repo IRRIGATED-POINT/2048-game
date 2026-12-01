@@ -1,6 +1,11 @@
 (() => {
   'use strict';
 
+  /**
+   * Pick a direction using the board and pre-spawn slide results from the
+   * game engine. Search never consumes a live game's tile-spawn randomness.
+   * Only Monte Carlo uses the random function passed by the caller.
+   */
   const engine = globalThis.SumshiftEngine;
   const size = 4;
   const cellCount = size * size;
@@ -9,6 +14,8 @@
   const rolloutCount = 24;
   const rolloutTurns = 7;
 
+  // Generate a path that alternates direction across neighboring rows or
+  // columns. Mirroring the coordinates moves its start to the chosen corner.
   function snakePath(corner, vertical) {
     return Array.from({ length: cellCount }, (_, index) => {
       const major = Math.floor(index / size);
@@ -35,6 +42,8 @@
     return moves;
   }
 
+  // Strict comparison keeps the first equally scored move. Candidate order
+  // is therefore the tie-breaker for both live advice and recorded simulations.
   function bestDirection(moves, evaluate) {
     let best = null;
     let bestValue = -Infinity;
@@ -48,6 +57,11 @@
     return best;
   }
 
+  /**
+   * Prefer moves that keep the largest tile in its current corner, or bring
+   * it to a corner if it has none. Fall back to all legal moves if needed.
+   * The weighted snake score favors higher tile exponents near the corner.
+   */
   function cornerDirection(board, moves) {
     const largest = Math.max(...board);
     const anchored = corners.filter(corner => board[corner] === largest);
@@ -73,6 +87,8 @@
     return empty;
   }
 
+  // The follow-up player chooses the best immediate merge. A board with no
+  // legal move contributes zero points.
   function highestMergePoints(board) {
     let best = 0;
     for (const direction of directions) {
@@ -81,6 +97,12 @@
     return best;
   }
 
+  /**
+   * Score the candidate slide and one best player reply after a possible
+   * spawn. Minimax picks the spawn with the lowest reply score. Expectimax
+   * weights the same replies by their actual spawn probabilities.
+   * This shallow search evaluates merge points on the current and next move.
+   */
   function twoTurnValue(move, useWorstCase) {
     const board = move.board.slice();
     const empty = emptyCells(board);
@@ -93,6 +115,7 @@
       const afterTwo = highestMergePoints(board);
       board[cell] = 4;
       const afterFour = highestMergePoints(board);
+      // Restore the working copy before trying the next candidate cell.
       board[cell] = 0;
 
       worst = Math.min(worst, afterTwo, afterFour);
@@ -103,6 +126,8 @@
     return move.points + (useWorstCase ? worst : weightedTotal / (10 * empty.length));
   }
 
+  // Rollouts use the game engine's spawn odds on a copy. Other trials and
+  // candidate evaluations can reuse the original pre-spawn board.
   function sampleSpawn(board, random) {
     const empty = emptyCells(board);
     if (empty.length === 0) return board;
@@ -113,6 +138,11 @@
     return spawned;
   }
 
+  /**
+   * Estimate merge points with 24 sampled continuations. Each trial includes
+   * the candidate slide and up to six uniformly chosen legal moves, stopping
+   * early if the board has no available move.
+   */
   function rolloutValue(firstMove, random) {
     let total = 0;
     for (let trial = 0; trial < rolloutCount; trial += 1) {
@@ -130,6 +160,8 @@
     return total / rolloutCount;
   }
 
+  // Returns a direction string, or null when no candidate or strategy exists.
+  // Greedy search scores only the points gained on the candidate move.
   function chooseMove(board, strategyId, random = Math.random) {
     if (!Array.isArray(board) || board.length !== cellCount) return null;
     const moves = legalMoves(board);

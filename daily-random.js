@@ -1,8 +1,16 @@
 (() => {
   'use strict';
 
+  /**
+   * Random streams shared by the browser and Node.js simulations. The date
+   * mapping, seed constants, and draw order determine Daily Challenge boards
+   * and should stay stable for saved games and published results.
+   */
   const uint32Range = 0x100000000;
 
+  // Require a real calendar date in YYYY-MM-DD form. The ISO round trip
+  // catches dates that the parser normalizes, such as February 30.
+  // Keep this date-to-seed calculation in sync with `daily.py`.
   function seedForDate(date) {
     if (typeof date !== 'string' || date.length !== 10 ||
         !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) {
@@ -26,6 +34,7 @@
     };
   }
 
+  // The engine uses this stream for both opening tiles before the first move.
   function initialRandom(seed) {
     return createRandom(seed ^ 0x243f6a88);
   }
@@ -35,6 +44,8 @@
     return createRandom((seed ^ 0x85a308d3) + Math.imul(moveIndex, 0x9e3779b1));
   }
 
+  // Monte Carlo can draw as often as needed without advancing the separate
+  // opening and per-move tile-spawn streams.
   function strategyRandom(seed, moveIndex) {
     return createRandom((seed ^ 0x13198a2e) + Math.imul(moveIndex, 0x9e3779b1));
   }

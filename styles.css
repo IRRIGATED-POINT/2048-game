@@ -1,13 +1,173 @@
 ﻿:root {
   color-scheme: dark;
   font-family: "Segoe UI", Arial, sans-serif;
-  background: #121b16;
-  color: #eff4ea;
+  background: var(--page-background);
+  color: var(--foreground);
+  /* Forest defines the default palette. Theme selectors replace these values
+     so component styles stay shared across the game, guide, and Daily page. */
+  --page-background: #121b16;
+  --page-glow: #243729;
+  --foreground: #eff4ea;
   --muted: #becbbe;
   --accent: #d8f777;
+  --accent-hover: #e7ff9b;
+  --focus: #edffab;
+  --link-hover: #efffbb;
   --line: #334438;
   --panel: #1a2720;
+  --surface-inset: #142019;
+  --header-line: #304135;
+  --dialog-surface: #1c2b21;
+  --board-surface: #202e25;
+  --frame-line: #47604c;
+  --preview-line: #3c5343;
+  --control-surface: #24352a;
+  --control-line: #506b54;
+  --control-hover: #314739;
+  --control-hover-line: #78927c;
+  --secondary-surface: #26382c;
+  --input-line: #4b6150;
+  --input-ink: #eef3e8;
+  --secondary-ink: #e6eee4;
+  --primary-ink: #172011;
+  --disabled-ink: #889b8d;
+  --empty-tile: #2b3e32;
+  --empty-tile-line: #395043;
+  --tile-ink: #1d2a1e;
+  --tile-large: #dff6a2;
+  --tile-2: #e9eddc;
+  --tile-4: #c6dbb5;
+  --tile-8: #a8ca8b;
+  --tile-16: #8ebc75;
+  --tile-32: #d6d87b;
+  --tile-64: #f5db7e;
+  --tile-128: #f7c778;
+  --tile-256: #f8ae73;
+  --tile-512: #f59c76;
+  --tile-1024: #f2a4a6;
+  --tile-4096: #b9bbfb;
+  --tile-8192: #9ed7ea;
+  --key-surface: #213229;
+  --key-line: #46604d;
+  --key-ink: #deebdb;
+  --shadow: #050b0790;
+  --tile-shadow: #0e241426;
+  --board-overlay: #122019dc;
+  --dialog-backdrop: #060c08b8;
+  --daily-detail: #1c2b22;
+  --guide-example: #1a2920;
+  --callout-text: #e2f2d9;
   --radius: 12px;
+}
+
+:root[data-theme="ocean"] {
+  --page-background: #0b1828;
+  --page-glow: #193550;
+  --foreground: #edf7ff;
+  --muted: #b9d0e2;
+  --accent: #80e7f6;
+  --accent-hover: #b4f5ff;
+  --focus: #c6f9ff;
+  --link-hover: #c9f9ff;
+  --line: #30485e;
+  --panel: #14273d;
+  --surface-inset: #0f1e31;
+  --header-line: #293e55;
+  --dialog-surface: #182c44;
+  --board-surface: #1b3048;
+  --frame-line: #486480;
+  --preview-line: #3b5973;
+  --control-surface: #213851;
+  --control-line: #4d6d8a;
+  --control-hover: #2e4a66;
+  --control-hover-line: #7596b5;
+  --secondary-surface: #233c57;
+  --input-line: #4b6984;
+  --input-ink: #edf7ff;
+  --secondary-ink: #e5f2ff;
+  --primary-ink: #0a2534;
+  --disabled-ink: #8fa7bd;
+  --empty-tile: #2b455f;
+  --empty-tile-line: #42627e;
+  --tile-ink: #142840;
+  --tile-large: #b9f0e5;
+  --tile-2: #e6f4ff;
+  --tile-4: #c5e6f9;
+  --tile-8: #9fd2f4;
+  --tile-16: #89bae7;
+  --tile-32: #a1acfa;
+  --tile-64: #bfaaf6;
+  --tile-128: #e0b7f1;
+  --tile-256: #f4bfd9;
+  --tile-512: #ffc6b4;
+  --tile-1024: #ffe1a6;
+  --tile-4096: #97edc6;
+  --tile-8192: #b6f0ac;
+  --key-surface: #20374f;
+  --key-line: #466580;
+  --key-ink: #deeefa;
+  --shadow: #030a1390;
+  --tile-shadow: #0b284226;
+  --board-overlay: #0d1c2edd;
+  --dialog-backdrop: #050c17b8;
+  --daily-detail: #172c40;
+  --guide-example: #16293c;
+  --callout-text: #e2f5fa;
+}
+
+:root[data-theme="sunset"] {
+  --page-background: #201520;
+  --page-glow: #46273a;
+  --foreground: #fff1f2;
+  --muted: #e4c3ce;
+  --accent: #ffb4a0;
+  --accent-hover: #ffd0b7;
+  --focus: #ffd9ca;
+  --link-hover: #ffded3;
+  --line: #563c51;
+  --panel: #302032;
+  --surface-inset: #291b2c;
+  --header-line: #4d3346;
+  --dialog-surface: #392638;
+  --board-surface: #422b41;
+  --frame-line: #74536a;
+  --preview-line: #6a4b62;
+  --control-surface: #473045;
+  --control-line: #7f5d75;
+  --control-hover: #5c3d54;
+  --control-hover-line: #ab7d95;
+  --secondary-surface: #4e334a;
+  --input-line: #7b5770;
+  --input-ink: #fff3f4;
+  --secondary-ink: #ffe8ee;
+  --primary-ink: #37192b;
+  --disabled-ink: #b28e9e;
+  --empty-tile: #543850;
+  --empty-tile-line: #714f66;
+  --tile-ink: #321b34;
+  --tile-large: #ffd8a1;
+  --tile-2: #fff0e4;
+  --tile-4: #fedac8;
+  --tile-8: #f8bbad;
+  --tile-16: #f29d9d;
+  --tile-32: #e5a1c0;
+  --tile-64: #d8a7e6;
+  --tile-128: #beb1f1;
+  --tile-256: #ffc28f;
+  --tile-512: #f8a58b;
+  --tile-1024: #ffe0a3;
+  --tile-4096: #b5eacb;
+  --tile-8192: #9ddceb;
+  --key-surface: #493044;
+  --key-line: #78536b;
+  --key-ink: #f5dbe4;
+  --shadow: #160a1690;
+  --tile-shadow: #41162d26;
+  --board-overlay: #241526dd;
+  --dialog-backdrop: #160a17b8;
+  --daily-detail: #392637;
+  --guide-example: #362438;
+  --callout-text: #ffe5e4;
 }
 
 :root[lang="zh-CN"] {
@@ -26,8 +186,8 @@ body {
   min-height: 100vh;
   margin: 0;
   background:
-    radial-gradient(ellipse at 72% 20%, #243729 0%, transparent 57%),
-    #121b16;
+    radial-gradient(ellipse at 72% 20%, var(--page-glow) 0%, transparent 57%),
+    var(--page-background);
 }
 
 button {
@@ -39,17 +199,19 @@ button:not(:disabled) {
 }
 
 button:focus-visible, #board:focus-visible {
-  outline: 2px solid #edffab;
+  outline: 2px solid var(--focus);
   outline-offset: 4px;
 }
 
+/* A dialog or panel can have its own display rule and still be hidden by the
+   controller. Keep the hidden attribute authoritative for both layout and focus. */
 [hidden] {
   display: none !important;
 }
 
 .site-header {
-  border-bottom: 1px solid #304135;
-  background: #142019;
+  border-bottom: 1px solid var(--header-line);
+  background: var(--surface-inset);
 }
 
 .header-inner {
@@ -136,9 +298,9 @@ button:focus-visible, #board:focus-visible {
 .account-button, .leaderboard-button, .settings-button {
   min-height: 2.75rem;
   padding: .34rem clamp(.55rem, 1.5vw, .92rem);
-  border: 1px solid #506b54;
+  border: 1px solid var(--control-line);
   border-radius: .55rem;
-  background: #24352a;
+  background: var(--control-surface);
   font-size: .89rem;
   font-weight: 700;
 }
@@ -153,12 +315,12 @@ button:focus-visible, #board:focus-visible {
 
 .leaderboard-button, .settings-button {
   flex: 0 0 auto;
-  color: #eff4ea;
+  color: var(--foreground);
 }
 
 .account-button:hover, .leaderboard-button:hover, .settings-button:hover:not(:disabled) {
-  border-color: #78927c;
-  background: #314739;
+  border-color: var(--control-hover-line);
+  background: var(--control-hover);
 }
 
 .game-layout {
@@ -296,7 +458,7 @@ h1 span {
 }
 
 .strategy-link:hover {
-  color: #efffbb;
+  color: var(--link-hover);
 }
 
 .strategy-link:focus-visible {
@@ -346,13 +508,13 @@ h1 span {
   min-width: 0;
   appearance: none;
   padding: .55rem 1.55rem .55rem .6rem;
-  border: 1px solid #4b6150;
+  border: 1px solid var(--input-line);
   border-radius: .55rem;
-  color: #eef3e8;
+  color: var(--input-ink);
   background:
-    linear-gradient(45deg, transparent 50%, #becbbe 50%) right .86rem center / .28rem .28rem no-repeat,
-    linear-gradient(135deg, #becbbe 50%, transparent 50%) right .59rem center / .28rem .28rem no-repeat,
-    #142019;
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right .86rem center / .28rem .28rem no-repeat,
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%) right .59rem center / .28rem .28rem no-repeat,
+    var(--surface-inset);
   font: inherit;
 }
 
@@ -428,9 +590,9 @@ h1 span {
 }
 
 #assist-preview-button[aria-expanded="true"]:not(:disabled) {
-  border-color: #78927c;
+  border-color: var(--control-hover-line);
   color: var(--accent);
-  background: #314739;
+  background: var(--control-hover);
 }
 
 .strategy-preview {
@@ -438,9 +600,9 @@ h1 span {
   gap: .55rem;
   margin-top: .65rem;
   padding: .65rem;
-  border: 1px solid #3c5343;
+  border: 1px solid var(--preview-line);
   border-radius: .65rem;
-  background: #142019;
+  background: var(--surface-inset);
 }
 
 .strategy-preview-result {
@@ -454,9 +616,9 @@ h1 span {
   width: min(100%, 13rem);
   justify-self: center;
   padding: .35rem;
-  border: 1px solid #3c5343;
+  border: 1px solid var(--preview-line);
   border-radius: .55rem;
-  background: #202e25;
+  background: var(--board-surface);
   touch-action: auto;
 }
 
@@ -478,29 +640,29 @@ h1 span {
 }
 
 .button-primary {
-  color: #172011;
+  color: var(--primary-ink);
   background: var(--accent);
 }
 
 .button-primary:hover {
-  background: #e7ff9b;
+  background: var(--accent-hover);
 }
 
 .button-secondary {
-  border-color: #4b6150;
-  color: #e6eee4;
-  background: #26382c;
+  border-color: var(--input-line);
+  color: var(--secondary-ink);
+  background: var(--secondary-surface);
 }
 
 .button-secondary:hover:not(:disabled) {
-  border-color: #78927c;
-  background: #314739;
+  border-color: var(--control-hover-line);
+  background: var(--control-hover);
 }
 
 .button-secondary:disabled {
   border-color: var(--line);
-  color: #889b8d;
-  background: #1a2720;
+  color: var(--disabled-ink);
+  background: var(--panel);
 }
 
 .play-area {
@@ -510,12 +672,14 @@ h1 span {
 .board-frame {
   position: relative;
   padding: clamp(.55rem, 1.35vw, 1rem);
-  border: 1px solid #47604c;
+  border: 1px solid var(--frame-line);
   border-radius: 24px;
-  background: #202e25;
-  box-shadow: 0 1.5rem 4rem #050b0790, inset 0 1px 0 #ffffff10;
+  background: var(--board-surface);
+  box-shadow: 0 1.5rem 4rem var(--shadow), inset 0 1px 0 #ffffff10;
 }
 
+/* The live board and both example boards share this grid and tile palette.
+   The game controller reuses its cells, updating each tile's data-value. */
 .board {
   position: relative;
   isolation: isolate;
@@ -534,9 +698,9 @@ h1 span {
   place-items: center;
   min-width: 0;
   min-height: 0;
-  border: 1px solid #395043;
+  border: 1px solid var(--empty-tile-line);
   border-radius: clamp(.5rem, 1.3vw, .86rem);
-  background: #2b3e32;
+  background: var(--empty-tile);
   font-size: clamp(1rem, 10cqi, 3.45rem);
   font-weight: 770;
   font-variant-numeric: tabular-nums;
@@ -546,24 +710,24 @@ h1 span {
 
 .tile:not([data-value="0"]) {
   border-color: #ffffff20;
-  background: #dff6a2;
-  color: #1d2a1e;
-  box-shadow: inset 0 1px 0 #ffffff45, inset 0 -3px 0 #0e241426;
+  background: var(--tile-large);
+  color: var(--tile-ink);
+  box-shadow: inset 0 1px 0 #ffffff45, inset 0 -3px 0 var(--tile-shadow);
 }
 
-.tile[data-value="2"] { background: #e9eddc; }
-.tile[data-value="4"] { background: #c6dbb5; }
-.tile[data-value="8"] { background: #a8ca8b; }
-.tile[data-value="16"] { background: #8ebc75; }
-.tile[data-value="32"] { background: #d6d87b; }
-.tile[data-value="64"] { background: #f5db7e; }
-.tile[data-value="128"] { background: #f7c778; }
-.tile[data-value="256"] { background: #f8ae73; }
-.tile[data-value="512"] { background: #f59c76; }
-.tile[data-value="1024"] { background: #f2a4a6; }
-.tile[data-value="2048"] { background: #d8f777; }
-.tile[data-value="4096"] { background: #b9bbfb; }
-.tile[data-value="8192"] { background: #9ed7ea; }
+.tile[data-value="2"] { background: var(--tile-2); }
+.tile[data-value="4"] { background: var(--tile-4); }
+.tile[data-value="8"] { background: var(--tile-8); }
+.tile[data-value="16"] { background: var(--tile-16); }
+.tile[data-value="32"] { background: var(--tile-32); }
+.tile[data-value="64"] { background: var(--tile-64); }
+.tile[data-value="128"] { background: var(--tile-128); }
+.tile[data-value="256"] { background: var(--tile-256); }
+.tile[data-value="512"] { background: var(--tile-512); }
+.tile[data-value="1024"] { background: var(--tile-1024); }
+.tile[data-value="2048"] { background: var(--accent); }
+.tile[data-value="4096"] { background: var(--tile-4096); }
+.tile[data-value="8192"] { background: var(--tile-8192); }
 
 .tile[data-value="128"],
 .tile[data-value="256"],
@@ -585,9 +749,11 @@ h1 span {
   font-size: clamp(.8rem, 5.8cqi, 2.1rem);
 }
 
+/* During a move, the temporary layer paints tile copies at measured positions.
+   The real cells keep their grid geometry until the controller swaps the view. */
 .board--sliding > .tile {
-  border-color: #395043;
-  background: #2b3e32;
+  border-color: var(--empty-tile-line);
+  background: var(--empty-tile);
   color: transparent;
   box-shadow: none;
   animation: none;
@@ -653,10 +819,10 @@ kbd {
   height: 1.44rem;
   display: grid;
   place-items: center;
-  border: 1px solid #46604d;
+  border: 1px solid var(--key-line);
   border-radius: .33rem;
-  color: #deebdb;
-  background: #213229;
+  color: var(--key-ink);
+  background: var(--key-surface);
   font: inherit;
   line-height: 1;
 }
@@ -681,6 +847,8 @@ kbd {
 .keycaps[data-preset="custom"] kbd:nth-child(3)::before { content: "↓"; }
 .keycaps[data-preset="custom"] kbd:nth-child(4)::before { content: "→"; }
 
+/* The result panel covers the board so its message and recovery actions fit
+   in the same space on desktop and mobile. */
 .end-state {
   position: absolute;
   z-index: 1;
@@ -688,14 +856,14 @@ kbd {
   display: grid;
   place-items: center;
   border-radius: inherit;
-  background: #122019dc;
+  background: var(--board-overlay);
   backdrop-filter: blur(6px);
   padding: 1.1rem;
 }
 
 .end-content {
   max-width: 20rem;
-  color: #eff4ea;
+  color: var(--foreground);
   text-align: center;
 }
 
@@ -722,16 +890,16 @@ kbd {
 dialog {
   width: min(calc(100% - 2rem), 29rem);
   max-height: calc(100% - 2rem);
-  border: 1px solid #506b54;
+  border: 1px solid var(--control-line);
   border-radius: 20px;
   padding: 0;
-  background: #1c2b21;
-  color: #eff4ea;
-  box-shadow: 0 1.5rem 4rem #050b0790;
+  background: var(--dialog-surface);
+  color: var(--foreground);
+  box-shadow: 0 1.5rem 4rem var(--shadow);
 }
 
 dialog::backdrop {
-  background: #060c08b8;
+  background: var(--dialog-backdrop, #060c08b8);
 }
 
 .dialog-card {
@@ -773,8 +941,8 @@ dialog::backdrop {
 }
 
 .dialog-close:hover {
-  color: #eff4ea;
-  background: #26382c;
+  color: var(--foreground);
+  background: var(--secondary-surface);
 }
 
 .leaderboard-dialog {
@@ -821,7 +989,7 @@ dialog::backdrop {
 .leaderboard-table thead th {
   position: sticky;
   top: 0;
-  background: #24352a;
+  background: var(--control-surface);
   color: var(--muted);
   font-size: .81rem;
 }
@@ -890,10 +1058,10 @@ dialog::backdrop {
   width: 100%;
   min-height: 2.85rem;
   padding: .55rem .72rem;
-  border: 1px solid #506b54;
+  border: 1px solid var(--control-line);
   border-radius: .62rem;
-  background: #142019;
-  color: #eff4ea;
+  background: var(--surface-inset);
+  color: var(--foreground);
   font: inherit;
 }
 
@@ -918,7 +1086,7 @@ dialog::backdrop {
 }
 
 .account-note strong, .account-note code {
-  color: #eff4ea;
+  color: var(--foreground);
 }
 
 .account-note strong {
@@ -1055,6 +1223,7 @@ dialog::backdrop {
   }
 }
 
+/* The controller also checks this preference before starting Web Animations. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;

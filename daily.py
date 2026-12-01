@@ -1,5 +1,9 @@
 """Generate and read the daily Sumshift strategy results."""
 
+# The local server's background worker runs the same engines as the browser
+# through Node. HTTP requests read completed SQLite reports and the archive of
+# dates. Pending work stays outside that archive until its result is saved.
+
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -21,11 +25,14 @@ RUNS_PER_ALGORITHM = 5
 MAX_SEED = 2**32 - 1
 MAX_SAFE_INTEGER = 2**53 - 1
 SIMULATION_TIMEOUT = 180
+# Allow the child to time out and its owner to record the outcome before
+# another worker can reclaim the same UTC date.
 LEASE_SECONDS = SIMULATION_TIMEOUT + 30
 CHECK_INTERVAL = 60
 
 
 def daily_date(query):
+    """Parse an optional canonical date. None tells the caller to use today."""
     values = parse_qs(query, keep_blank_values=True, max_num_fields=10).get("date")
     if values is None:
         return None
@@ -38,6 +45,7 @@ def daily_date(query):
 
 
 def seed_for_date(day):
+    """Match the date-to-seed mapping in daily-random.js."""
     return (day.year * 10000 + day.month * 100 + day.day) ^ 0x9E3779B9
 
 
@@ -46,6 +54,12 @@ def integer_in(value, minimum, maximum):
 
 
 def validated_results(output, day_seed):
+    """Validate the complete Node report before it becomes part of the archive.
+
+    Each algorithm must run on the same five distinct seeds in the same order.
+    The first seed is the one used for the player's challenge. Recompute each
+    average from its validated runs and return the strategies in display order.
+    """
     report = json.loads(output)
     if not isinstance(report, dict):
         raise ValueError("The simulator did not produce a report.")
@@ -70,6 +84,8 @@ def validated_results(output, day_seed):
             if not isinstance(run, dict):
                 raise ValueError("Invalid strategy run.")
             score, moves, tile = run.get("score"), run.get("moves"), run.get("largestTile")
+            # Bound integers to the JSON client's safe range and require the
+            # largest tile to be a power of two, just like the board tiles.
             if (type(run.get("seed")) is not int or run["seed"] != seed or
                     not integer_in(score, 0, MAX_SAFE_INTEGER) or
                     not integer_in(moves, 1, MAX_SAFE_INTEGER) or
@@ -86,6 +102,8 @@ def validated_results(output, day_seed):
 
 
 class DailyChallenge:
+    """Own the UTC scheduler, SQLite job leases and result archive."""
+
     def __init__(self, database, node=None):
         self.database = database
         self.node = shutil.which(str(node) if node is not None else "node")
@@ -107,20 +125,26 @@ class DailyChallenge:
         return sqlite3.connect(self.database)
 
     def start(self):
+        """Start the scheduler when the Node executable is available."""
         if self.node is not None and self.worker is None:
             self.worker = Thread(target=self.run, name="sumshift-daily", daemon=True)
             self.worker.start()
 
     def close(self):
+        # The same event wakes a sleeping scheduler and tells an active
+        # simulation to stop before the server closes its sockets.
         self.stopping.set()
         if self.worker is not None:
             self.worker.join()
 
     def report(self, selected=None):
+        """Return ready results, today's pending state, or unavailable data."""
         today = datetime.now(timezone.utc).date()
         selected = selected or today
         day = selected.isoformat()
         with closing(self.connect()) as db:
+            # Read the archive dates and the selected result from one SQLite
+            # snapshot. Only the chosen date needs to return its JSON payload.
             rows = db.execute(
                 """
                 SELECT day, CASE WHEN day = ? THEN results_json END
@@ -143,6 +167,9 @@ class DailyChallenge:
         return report
 
     def run(self):
+        # Check the current date on startup and after UTC midnight. Once that
+        # date is complete, skip generation checks until the day rolls over.
+        # Dates missed while the server was offline stay out of the archive.
         completed_day = None
         while not self.stopping.is_set():
             now = datetime.now(timezone.utc)
@@ -155,9 +182,12 @@ class DailyChallenge:
                     LOGGER.warning("Daily Challenge database error for %s: %s", day, error)
             midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
             seconds = (midnight - datetime.now(timezone.utc)).total_seconds()
+            # Retry incomplete work periodically and wake at the day boundary
+            # even when the retry interval would extend past midnight.
             self.stopping.wait(max(0, min(CHECK_INTERVAL, seconds)))
 
     def generate(self, day):
+        """Claim one date and publish its report if this worker still owns it."""
         day_key = day.isoformat()
         token = secrets.token_hex(16)
         now = time.time()
@@ -165,6 +195,9 @@ class DailyChallenge:
             saved = db.execute("SELECT results_json FROM daily_challenges WHERE day = ?", (day_key,)).fetchone()
             if saved is not None and saved[0] is not None:
                 return True
+            # The conditional upsert arbitrates concurrent claims in SQLite.
+            # Leaving this transaction before computing keeps the database
+            # available for account saves while the subprocess runs.
             claim = db.execute(
                 """
                 INSERT INTO daily_challenges (day, lease_token, lease_until) VALUES (?, ?, ?)
@@ -183,9 +216,13 @@ class DailyChallenge:
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             LOGGER.warning("Daily Challenge simulation failed for %s: %s", day, error)
 
+        # Delay a failed retry. A graceful shutdown releases the lease right
+        # away, since a restarted server can safely take over the work.
         retry_at = 0 if report is not None or self.stopping.is_set() else time.time() + CHECK_INTERVAL
         payload = json.dumps(report, separators=(",", ":")) if report is not None else None
         with closing(self.connect()) as db, db:
+            # The token guards this final write if an expired lease has been
+            # reclaimed by another process while this worker was running.
             saved = db.execute(
                 """
                 UPDATE daily_challenges
@@ -197,6 +234,7 @@ class DailyChallenge:
             return report is not None and saved.rowcount == 1
 
     def simulate(self, seed):
+        """Run the Node simulator for a seed and return a validated report."""
         command = [self.node, str(SIMULATOR), str(seed)]
         with subprocess.Popen(
             command,
@@ -213,6 +251,7 @@ class DailyChallenge:
                     if remaining <= 0:
                         raise subprocess.TimeoutExpired(command, SIMULATION_TIMEOUT)
                     try:
+                        # Drain both pipes and recheck shutdown between waits.
                         output, error_output = child.communicate(timeout=min(1, remaining))
                     except subprocess.TimeoutExpired:
                         continue

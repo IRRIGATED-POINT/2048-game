@@ -30,7 +30,7 @@ When you reach 2048, choose **Keep playing** to go for a higher score. The round
 
 Arrow keys and WASD both work by default, and you can swipe on the board. Under **Settings → Movement keys**, you can choose either preset, keep both, or choose **Custom**. To assign a key, select the current key beside a direction and press the replacement. Use a different key for each direction. Slide and merge animations respect your reduced-motion preference.
 
-The browser remembers both your controls and your language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.
+Under **Settings → Color scheme**, choose Forest, Ocean, or Sunset. The browser remembers your color scheme, controls, and language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.
 
 ## Accounts and scores
 
