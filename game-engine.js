@@ -4,13 +4,15 @@
   /**
    * Shared rules for live games, move previews, and simulations.
    * Boards contain 16 cells in row-major order. A zero is an empty cell and
-   * occupied cells hold powers of two. Treat returned boards and round
-   * states as snapshots so the engine can keep earlier boards for undo.
+   * tiles hold powers of two. Obstacle mode marks two fixed cells with -1.
+   * Treat boards and round states as snapshots so undo can retain them.
    */
   const SIZE = 4;
   const CELL_COUNT = SIZE * SIZE;
   const GOAL = 2048;
   const ASSIST_LIMIT = 3;
+  const OBSTACLE = -1;
+  const OBSTACLE_INDICES = Object.freeze([5, 10]);
   // Each line is a row or column. Offset zero is the edge tiles move toward.
   // This ordering lets every direction use the same compression and merge pass.
   const positions = new Map([
@@ -39,8 +41,11 @@
    * to reproduce the opening. The round carries score, completed moves, assist
    * usage, goal acknowledgement, and at most one undo snapshot.
    */
-  function createGame(random = Math.random) {
+  function createGame(random = Math.random, mode = 'classic') {
     const board = Array(CELL_COUNT).fill(0);
+    if (mode === 'obstacle') {
+      for (const index of OBSTACLE_INDICES) board[index] = OBSTACLE;
+    }
     spawnTile(board, random);
     spawnTile(board, random);
 
@@ -54,6 +59,29 @@
       goalAcknowledged: false,
       lastSpawn: null,
     };
+  }
+
+  function mergeSegment(tiles, position, line, writeOffset, result, effects) {
+    let points = 0;
+    for (let index = 0; index < tiles.length; index += 1) {
+      const tile = tiles[index];
+      const following = tiles[index + 1];
+      const to = position(line, writeOffset);
+      effects?.movements.push({ from: tile.from, to, value: tile.value });
+
+      let value = tile.value;
+      if (value === following?.value) {
+        effects?.movements.push({ from: following.from, to, value: following.value });
+        effects?.mergedIndices.push(to);
+        value *= 2;
+        points += value;
+        // Consume the second source. The merged value cannot merge again on this slide.
+        index += 1;
+      }
+      result[to] = value;
+      writeOffset += 1;
+    }
+    return points;
   }
 
   /**
@@ -72,32 +100,20 @@
 
     for (let line = 0; line < SIZE; line += 1) {
       const tiles = [];
+      let segmentStart = 0;
       for (let offset = 0; offset < SIZE; offset += 1) {
         const from = position(line, offset);
         const value = board[from];
-        if (value !== 0) tiles.push({ from, value });
-      }
-
-      let writeOffset = 0;
-      for (let index = 0; index < tiles.length; index += 1) {
-        const tile = tiles[index];
-        const following = tiles[index + 1];
-        const to = position(line, writeOffset);
-        effects?.movements.push({ from: tile.from, to, value: tile.value });
-
-        let value = tile.value;
-        if (value === following?.value) {
-          effects?.movements.push({ from: following.from, to, value: following.value });
-          effects?.mergedIndices.push(to);
-          value *= 2;
-          points += value;
-          // Consume the second source. The merged value stays in the output
-          // and cannot merge again during this slide.
-          index += 1;
+        if (value === OBSTACLE) {
+          points += mergeSegment(tiles, position, line, segmentStart, result, effects);
+          tiles.length = 0;
+          result[from] = OBSTACLE;
+          segmentStart = offset + 1;
+        } else if (value !== 0) {
+          tiles.push({ from, value });
         }
-        result[to] = value;
-        writeOffset += 1;
       }
+      points += mergeSegment(tiles, position, line, segmentStart, result, effects);
     }
 
     if (result.every((value, index) => value === board[index])) return null;
@@ -121,6 +137,7 @@
 
     for (let index = 0; index < CELL_COUNT; index += 1) {
       const value = board[index];
+      if (value === OBSTACLE) continue;
       // Checking only the right and lower neighbors visits each pair once.
       const hasRightNeighbor = index % SIZE < SIZE - 1;
       const hasLowerNeighbor = index + SIZE < CELL_COUNT;
@@ -204,11 +221,13 @@
     return Number.isSafeInteger(value) && value >= 0;
   }
 
-  function isSnapshot(value) {
+  function isSnapshot(value, obstacleMode) {
     return Boolean(value &&
       Array.isArray(value.board) &&
       value.board.length === CELL_COUNT &&
-      Array.from(value.board).every(isTile) &&
+      Array.from(value.board).every((cell, index) => (
+        obstacleMode && OBSTACLE_INDICES.includes(index) ? cell === OBSTACLE : isTile(cell)
+      )) &&
       isCount(value.score) &&
       isCount(value.moves) &&
       typeof value.goalAcknowledged === 'boolean' &&
@@ -220,8 +239,11 @@
    * Check the shape and internal consistency of a saved round before resuming.
    * Older saves can omit `assistsUsed`, which the engine treats as zero.
    */
-  function isValidState(value) {
-    if (!isSnapshot(value) || typeof value.rewindUsed !== 'boolean') return false;
+  function isValidState(value, mode) {
+    const obstacleMode = mode === undefined
+      ? Array.isArray(value?.board) && value.board.includes(OBSTACLE)
+      : mode === 'obstacle';
+    if (!isSnapshot(value, obstacleMode) || typeof value.rewindUsed !== 'boolean') return false;
     if (value.assistsUsed !== undefined && (!isCount(value.assistsUsed) || value.assistsUsed > ASSIST_LIMIT)) {
       return false;
     }
@@ -232,7 +254,7 @@
     );
     const validPrevious = previous === null || (
       !value.rewindUsed &&
-      isSnapshot(previous) &&
+      isSnapshot(previous, obstacleMode) &&
       previous.moves === value.moves - 1 &&
       previous.score <= value.score
     );
@@ -241,6 +263,8 @@
   }
 
   globalThis.SumshiftEngine = Object.freeze({
+    OBSTACLE,
+    OBSTACLE_INDICES,
     createGame,
     move,
     moveWithEffects,

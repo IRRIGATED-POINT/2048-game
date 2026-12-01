@@ -1,17 +1,20 @@
 (() => {
     "use strict";
 
-    // Regular guest rounds live in localStorage. Daily Challenge rounds also stay in
-    // the browser, with keys scoped by date and player. Signed-in regular rounds use
-    // the account API and keep a local cache so play can continue during an outage.
+    // Classic and Obstacle each use their own round, best score, and revision.
+    // Daily Challenge rounds stay in the browser, with keys scoped by date and player.
+    // Signed-in rounds also keep a local cache so play can continue during an outage.
     const engine = globalThis.SumshiftEngine;
     const guestKey = "sumshift.v1";
+    const modeKey = "sumshift.mode.v1";
     const requestedDate = new URLSearchParams(location.search).get("daily");
     const dailySeed = globalThis.SumshiftDaily?.seedForDate(requestedDate) ?? null;
     const dailyChallenge = dailySeed === null ? null : { date: requestedDate, seed: dailySeed };
     const status = document.getElementById("progress-status");
+    const writes = new Map();
     let game;
     let selectedUsername;
+    let selectedMode = !dailyChallenge && read(modeKey) === "obstacle" ? "obstacle" : "classic";
     let active = null;
     let statusMessage = "";
 
@@ -36,8 +39,12 @@
         return `sumshift.daily.v1.${dailyChallenge.date}.${player}`;
     }
 
+    function modeSaveKey(key, mode) {
+        return mode === "obstacle" ? key + ".obstacle" : key;
+    }
+
     function loadGuest() {
-        return read(dailyChallenge ? dailyKey(null) : guestKey) ?? {};
+        return read(dailyChallenge ? dailyKey(null) : modeSaveKey(guestKey, selectedMode)) ?? {};
     }
 
     function renderStatus() {
@@ -54,8 +61,8 @@
         return Number.isSafeInteger(revision) && revision >= 0;
     }
 
-    function validProgress(progress) {
-        return progress && engine.isValidState(progress.round) &&
+    function validProgress(progress, mode) {
+        return progress && engine.isValidState(progress.round, mode) &&
             Number.isSafeInteger(progress.best) && progress.best >= progress.round.score;
     }
 
@@ -95,7 +102,7 @@
         return sent && round && saved.revision > revision && sameRound(sent, round);
     }
 
-    async function request(username, payload) {
+    async function request(username, mode, payload) {
         const abort = new AbortController();
         const timeout = setTimeout(() => abort.abort(), 5000);
         try {
@@ -108,7 +115,8 @@
                 // The account cache still covers requests that do not complete.
                 options.keepalive = true;
             }
-            const response = await fetch("/api/progress", options);
+            const path = mode === "obstacle" ? "/api/progress?mode=obstacle" : "/api/progress";
+            const response = await fetch(path, options);
             if (response.status === 401) {
                 return { signInRequired: true };
             }
@@ -119,7 +127,7 @@
             }
             const data = await response.json();
             if (data?.username !== username || !validRevision(data.revision) ||
-                (data.revision === 0 ? data.progress !== null : !validProgress(data.progress))) {
+                (data.revision === 0 ? data.progress !== null : !validProgress(data.progress, mode))) {
                 throw new Error("Invalid account save.");
             }
             return { ...data, conflict: response.status === 409 };
@@ -141,12 +149,23 @@
             game.setLoading(false);
             return;
         }
+        return restoreRegular(username);
+    }
+
+    function setMode(mode) {
+        if (dailyChallenge || mode === selectedMode || (mode !== "classic" && mode !== "obstacle")) return;
+        selectedMode = mode;
+        write(modeKey, mode);
+        if (selectedUsername !== undefined) return restoreRegular(selectedUsername);
+    }
+
+    async function restoreRegular(username) {
         if (active) {
             clearTimeout(active.retry);
         }
         if (!username) {
             active = null;
-            write(guestKey, game.restore(loadGuest()));
+            write(modeSaveKey(guestKey, selectedMode), game.restore(loadGuest()));
             game.setLoading(false);
             showStatus("");
             return;
@@ -154,28 +173,34 @@
 
         const account = {
             username,
-            key: "sumshift.account.v1." + username.toLowerCase(),
+            mode: selectedMode,
+            key: modeSaveKey("sumshift.account.v1." + username.toLowerCase(), selectedMode),
             revision: 0,
             pending: false,
             progress: null,
             sent: null,
-            inFlight: null,
             retry: null,
         };
         active = account;
         game.setLoading(true);
         showStatus("Loading account progress…");
 
+        // A rapid switch back to the same mode waits for its previous writer.
+        const previousWrite = writes.get(account.key);
+        if (previousWrite) {
+            await previousWrite;
+            if (active !== account) return;
+        }
         const candidate = read(account.key);
-        const cached = validRevision(candidate?.revision) && validProgress(candidate.progress)
+        const cached = validRevision(candidate?.revision) && validProgress(candidate.progress, account.mode)
             ? candidate : null;
-        const remote = await request(username).catch(() => null);
-        // A sign-in or sign-out may have selected a different save while this was in flight.
+        const remote = await request(username, account.mode).catch(() => null);
+        // The player or mode may have selected a different save while this was in flight.
         if (active !== account) {
             return;
         }
         const saved = remote?.signInRequired ? null : remote;
-        const sent = engine.isValidState(cached?.sent) ? cached.sent : null;
+        const sent = engine.isValidState(cached?.sent, account.mode) ? cached.sent : null;
         // Restore from cache when the server has no usable save, or when queued local
         // moves build on the same revision or an earlier round we can confirm landed.
         const useCache = cached && (!saved?.progress || (cached.pending &&
@@ -204,7 +229,8 @@
 
     async function sendPending(account) {
         let restoredNewer = false;
-        while (active === account && account.pending) {
+        // Let a mode's write drain after switching modes for the same account.
+        while (selectedUsername === account.username && account.pending) {
             const previousSent = account.sent;
             // Reconcile a write whose response was lost before sending newer moves.
             const snapshot = { round: previousSent ?? account.progress.round, best: account.progress.best };
@@ -213,7 +239,7 @@
 
             let saved;
             try {
-                saved = await request(account.username, {
+                saved = await request(account.username, account.mode, {
                     username: account.username,
                     revision: account.revision,
                     progress: snapshot,
@@ -227,11 +253,11 @@
                 }
                 return;
             }
-            if (active !== account) {
+            if (selectedUsername !== account.username) {
                 return;
             }
             if (saved.signInRequired) {
-                showStatus("Sign in again to sync your game.");
+                if (active === account) showStatus("Sign in again to sync your game.");
                 return;
             }
 
@@ -245,14 +271,15 @@
                 // If it confirms our earlier write, preserve newer local moves and
                 // send them against the returned revision. Best stays monotonic.
                 if (saved.conflict && !confirmedEarlier) {
-                    account.progress = game.restore({ round: saved.progress.round, best });
+                    const newer = { round: saved.progress.round, best };
+                    account.progress = active === account ? game.restore(newer) : newer;
                     account.pending = best > saved.progress.best;
                     restoredNewer = true;
                 } else {
                     account.pending = saved.conflict || !sameRound(snapshot.round, account.progress.round) ||
                         account.progress.best > saved.progress.best;
                     account.progress = { round: account.progress.round, best };
-                    game.raiseBest(best);
+                    if (active === account) game.raiseBest(best);
                 }
             }
             saveCache(account);
@@ -267,21 +294,22 @@
         if (!account?.pending) {
             return Promise.resolve();
         }
-        if (!account.inFlight) {
+        if (!writes.has(account.key)) {
             // One sender drains pending snapshots for this account. Moves made while
             // a request is active update account.progress for its next iteration.
             clearTimeout(account.retry);
             showStatus("Saving to your account…");
-            account.inFlight = sendPending(account).finally(() => { account.inFlight = null; });
+            const writePending = sendPending(account).finally(() => writes.delete(account.key));
+            writes.set(account.key, writePending);
         }
-        return account.inFlight;
+        return writes.get(account.key);
     }
 
     function save(progress) {
         if (dailyChallenge) {
             write(dailyKey(selectedUsername), progress);
         } else if (!active) {
-            write(guestKey, progress);
+            write(modeSaveKey(guestKey, selectedMode), progress);
         } else {
             active.progress = progress;
             active.pending = true;
@@ -294,6 +322,7 @@
     window.addEventListener("sumshift:language", renderStatus);
     globalThis.SumshiftProgress = {
         dailyChallenge,
+        get mode() { return selectedMode; },
         loadGuest,
         attach(handlers) {
             // The game supplies restore, loading, and score updates. Keep input
@@ -303,6 +332,11 @@
         },
         save,
         setAccount,
-        flush,
+        setMode,
+        async flush() {
+            // Sign-out waits for the active round and any previous mode still saving.
+            void flush();
+            await Promise.all(writes.values());
+        },
     };
 })();

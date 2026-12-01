@@ -63,19 +63,22 @@
    * The weighted snake score favors higher tile exponents near the corner.
    */
   function cornerDirection(board, moves) {
-    const largest = Math.max(...board);
+    const largest = Math.max(0, ...board);
     const anchored = corners.filter(corner => board[corner] === largest);
     const preferred = anchored.length > 0 ? anchored : corners;
     const keepLargestInCorner = moves.filter(move => {
-      const nextLargest = Math.max(...move.board);
+      const nextLargest = Math.max(0, ...move.board);
       return preferred.some(corner => move.board[corner] === nextLargest);
     });
     const candidates = keepLargestInCorner.length > 0 ? keepLargestInCorner : moves;
     const paths = preferred.flatMap(corner => snakePaths.get(corner));
+    const playablePaths = board.includes(engine.OBSTACLE)
+      ? paths.map(path => path.filter(cell => board[cell] !== engine.OBSTACLE))
+      : paths;
 
-    return bestDirection(candidates, move => Math.max(...paths.map(path =>
+    return bestDirection(candidates, move => Math.max(...playablePaths.map(path =>
       path.reduce((score, cell, index) =>
-        score + (cellCount - index) * Math.log2(Math.max(1, move.board[cell])), 0)
+        score + (path.length - index) * Math.log2(Math.max(1, move.board[cell])), 0)
     )));
   }
 

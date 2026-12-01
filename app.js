@@ -43,6 +43,9 @@
     const bestScore = document.getElementById("best");
     const newGame = document.getElementById("new-game");
     const undo = document.getElementById("undo");
+    const gameModePicker = document.getElementById("game-mode-picker");
+    const gameMode = document.getElementById("game-mode");
+    const obstacleNote = document.getElementById("obstacle-note");
     const assistStrategy = document.getElementById("assist-strategy");
     const assistMove = document.getElementById("assist-move");
     const assistStatus = document.getElementById("assist-status");
@@ -175,13 +178,19 @@
     // Treat browser and server saves as inputs. An invalid round starts fresh,
     // and a restored best score must include the score of the active round.
     function normalizeProgress(saved) {
-        const round = engine.isValidState(saved?.round) ? saved.round : createRound();
-        const savedBest = Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
+        const validRound = engine.isValidState(saved?.round);
+        const matchingMode = !validRound || saved.round.board.includes(engine.OBSTACLE) === (roundMode() === "obstacle");
+        const round = validRound && matchingMode ? saved.round : createRound();
+        const savedBest = matchingMode && Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
         return { round, best: Math.max(savedBest, round.score) };
     }
 
+    function roundMode() {
+        return !dailyChallenge && progress.mode === "obstacle" ? "obstacle" : "classic";
+    }
+
     function createRound() {
-        return engine.createGame(dailyChallenge ? daily.initialRandom(dailyChallenge.seed) : Math.random);
+        return engine.createGame(dailyChallenge ? daily.initialRandom(dailyChallenge.seed) : Math.random, roundMode());
     }
 
     function labelRoundActions() {
@@ -273,12 +282,14 @@
     // accessible name. Empty cells still occupy space in the visual grid.
     function renderTile(tile, value, index) {
         tile.dataset.value = value;
-        tile.textContent = value || "";
+        const obstacle = value === engine.OBSTACLE;
+        tile.textContent = obstacle ? "×" : value || "";
         if (value) {
             const row = Math.floor(index / 4) + 1;
             const column = (index % 4) + 1;
             tile.removeAttribute("aria-hidden");
-            tile.setAttribute("aria-label", t("{value}, row {row}, column {column}", { value, row, column }));
+            const label = obstacle ? "Obstacle, row {row}, column {column}" : "{value}, row {row}, column {column}";
+            tile.setAttribute("aria-label", t(label, { value, row, column }));
         } else {
             tile.setAttribute("aria-hidden", "true");
             tile.removeAttribute("aria-label");
@@ -312,6 +323,9 @@
         const canUndo = !state.rewindUsed && state.previous !== null;
         undo.disabled = loadingProgress || !canUndo;
         newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
+        gameMode.value = roundMode();
+        gameMode.disabled = loadingProgress;
+        obstacleNote.hidden = gameMode.value !== "obstacle";
 
         const status = engine.getStatus(state);
         renderStrategyControls(status);
@@ -516,6 +530,12 @@
 
     newGame.addEventListener("click", startNewGame);
     playAgain.addEventListener("click", startNewGame);
+    gameMode.addEventListener("change", () => {
+        if (!dailyChallenge && !loadingProgress) {
+            void progress.setMode(gameMode.value);
+            focusBoard();
+        }
+    });
 
     // The preview and assist share one recommendation for this immutable board
     // and selected strategy. Only executing the move can spend the assist.
@@ -524,7 +544,10 @@
         const strategy = assistStrategy.value;
         if (recommendation?.board !== board || recommendation.strategy !== strategy) {
             // Keep Monte Carlo repeatable for this board and independent of the next live spawn.
-            let seed = board.reduce((value, tile) => Math.imul(value ^ Math.log2(tile || 1), 16777619), 2166136261);
+            let seed = board.reduce((value, tile) => {
+                const exponent = tile === engine.OBSTACLE ? engine.OBSTACLE : Math.log2(tile || 1);
+                return Math.imul(value ^ exponent, 16777619);
+            }, 2166136261);
             const random = dailyChallenge ? daily.strategyRandom(dailyChallenge.seed, state.moves) : () => {
                 seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
                 return seed / 2 ** 32;
@@ -690,7 +713,7 @@
     // inputs. Only a recognized movement key in a playable round is consumed.
     document.addEventListener("keydown", (event) => {
         if (loadingProgress || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-            event.target === assistStrategy || isDialogOpen()) {
+            event.target === assistStrategy || event.target === gameMode || isDialogOpen()) {
             return;
         }
         const key = normalizeKey(event.key);
@@ -774,6 +797,7 @@
     assistPreviewButton.textContent = t("Preview");
     renderKeyboardControls();
     controlsPreset.disabled = false;
+    gameModePicker.hidden = Boolean(dailyChallenge);
     if (dailyChallenge) {
         const roundDate = document.getElementById("daily-round-date");
         const resultsLink = document.getElementById("daily-results-link");

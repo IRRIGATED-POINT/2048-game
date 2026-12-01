@@ -69,6 +69,14 @@
         <button class="button button-primary" id="new-game" type="button" data-i18n="game.new">New game</button>
         <button class="button button-secondary" id="undo" type="button" data-i18n="game.undo" disabled>Undo</button>
       </div>
+      <div class="game-mode-picker" id="game-mode-picker" hidden>
+        <label for="game-mode" data-i18n="game.mode">Mode</label>
+        <select class="settings-select" id="game-mode" disabled>
+          <option value="classic" data-i18n="game.modeClassic">Classic</option>
+          <option value="obstacle" data-i18n="game.modeObstacle">Obstacle</option>
+        </select>
+        <p id="obstacle-note" data-i18n="game.obstacleNote" hidden>Two fixed obstacles block slides. New tiles never spawn on those cells.</p>
+      </div>
       <div class="strategy-assist">
         <div class="strategy-assist-label">
           <label for="assist-strategy" data-i18n="strategy.label">Strategy</label>

@@ -32,6 +32,8 @@ Arrow keys and WASD both work by default, and you can swipe on the board. Under 
 
 Under **Settings → Color scheme**, choose Forest, Ocean, or Sunset. The browser remembers your color scheme, controls, and language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.
 
+Choose **Obstacle** from **Mode** to play with two fixed blocks. Tiles cannot cross the blocks or spawn on them. Each mode has its own saved game and best score. The leaderboard ranks Classic scores.
+
 ## Accounts and scores
 
 Select **Sign in**, then **Create an account** to choose a username and password. Guests can resume a regular game in the same browser. Signing in saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.
