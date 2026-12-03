@@ -842,10 +842,12 @@ h1 span {
   background: var(--control-hover);
 }
 
-.button-secondary:disabled {
+.button-secondary:disabled,
+.replay-actions > .button-secondary[aria-disabled="true"] {
   border-color: var(--line);
   color: var(--disabled-ink);
   background: var(--panel);
+  cursor: default;
 }
 
 .play-area {
@@ -1193,6 +1195,82 @@ dialog::backdrop {
 .dialog-close:hover {
   color: var(--foreground);
   background: var(--secondary-surface);
+}
+
+.replay-dialog .dialog-card {
+  display: grid;
+  gap: .75rem;
+}
+
+.replay-dialog .dialog-header {
+  margin-bottom: 0;
+}
+
+.replay-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+  margin: 0;
+}
+
+.replay-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .2rem .5rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--secondary-surface);
+}
+
+.replay-summary dt, .replay-step, .replay-note {
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.35;
+}
+
+.replay-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 780;
+}
+
+.replay-board {
+  width: min(100%, 24rem);
+  width: min(100%, 24rem, max(12rem, calc(100dvh - 20rem)));
+  justify-self: center;
+  padding: .45rem;
+  border: 1px solid var(--frame-line);
+  background: var(--board-surface);
+  touch-action: auto;
+}
+
+.replay-step, .replay-note {
+  margin: 0;
+  text-align: center;
+}
+
+.replay-step {
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.replay-actions > .button {
+  padding-inline: .55rem;
+  overflow-wrap: anywhere;
+}
+
+.replay-jump {
+  grid-column: 1 / -1;
 }
 
 .stats-context {

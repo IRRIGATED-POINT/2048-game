@@ -53,6 +53,10 @@
         return sizeSaveKey(mode === "obstacle" ? key + ".obstacle" : key, size);
     }
 
+    function accountSaveKey(username, mode, size) {
+        return regularSaveKey("sumshift.account.v1." + username.toLowerCase(), mode, size);
+    }
+
     function canSelectMode(mode) {
         return ["classic", "obstacle", "timed"].includes(mode) || (mode === "puzzle" && selectedPuzzle !== null);
     }
@@ -83,6 +87,12 @@
         if (selectedMode === "puzzle") return puzzleSaveKey(selectedPuzzle, player);
         if (selectedMode === "timed") return timedSaveKey(selectedSize, player);
         return username ? null : regularSaveKey(guestKey, selectedMode, selectedSize);
+    }
+
+    function replaySaveKey() {
+        if (selectedUsername === undefined) return null;
+        const scope = browserSaveKey(selectedUsername) ?? accountSaveKey(selectedUsername, selectedMode, selectedSize);
+        return "sumshift.replay.v1." + scope;
     }
 
     function loadGuest() {
@@ -297,7 +307,7 @@
             username,
             mode: selectedMode,
             size: selectedSize,
-            key: regularSaveKey("sumshift.account.v1." + username.toLowerCase(), selectedMode, selectedSize),
+            key: accountSaveKey(username, selectedMode, selectedSize),
             revision: 0,
             pending: false,
             progress: null,
@@ -455,6 +465,7 @@
         get mode() { return selectedMode; },
         get boardSize() { return currentBoardSize(); },
         get puzzle() { return selectedMode === "puzzle" ? selectedPuzzle : null; },
+        get replayKey() { return replaySaveKey(); },
         loadGuest,
         attach(handlers) {
             // The game supplies restore, loading, and score updates. Keep input

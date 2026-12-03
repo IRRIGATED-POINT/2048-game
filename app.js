@@ -8,6 +8,7 @@
     const strategies = globalThis.SumshiftStrategies;
     const progress = globalThis.SumshiftProgress;
     const sounds = globalThis.SumshiftSounds;
+    const replay = globalThis.SumshiftReplay;
     const daily = globalThis.SumshiftDaily;
     const dailyChallenge = progress.dailyChallenge;
     const scoreFormat = new Intl.NumberFormat();
@@ -100,6 +101,17 @@
     const roundBestStreak = document.getElementById("round-best-streak");
     const continueButton = document.getElementById("continue-game");
     const playAgain = document.getElementById("play-again");
+    const replayGame = document.getElementById("replay-game");
+    const replayDialog = document.getElementById("replay-dialog");
+    const replayClose = document.getElementById("replay-close");
+    const replayBoard = document.getElementById("replay-board");
+    const replayPrevious = document.getElementById("replay-previous");
+    const replayNext = document.getElementById("replay-next");
+    const replayLargest = document.getElementById("replay-largest");
+    const replayLargestValue = document.getElementById("replay-largest-value");
+    const replayScore = document.getElementById("replay-score");
+    const replayStep = document.getElementById("replay-step");
+    const replayNote = document.getElementById("replay-note");
     const announcement = document.getElementById("announcement");
 
     let controls = loadControls();
@@ -330,9 +342,9 @@
 
     // Keep the cells fixed in row-major order until the board size changes.
     // A temporary layer animates copies over the fixed positions.
-    function createTiles(grid) {
-        grid.dataset.boardSize = String(Math.sqrt(state.board.length));
-        const cells = state.board.map(() => {
+    function createTiles(grid, values = state.board) {
+        grid.dataset.boardSize = String(Math.sqrt(values.length));
+        const cells = values.map(() => {
             const cell = document.createElement("div");
             cell.className = "tile";
             cell.setAttribute("role", "img");
@@ -354,6 +366,8 @@
     let displayedStreak = state.streak ?? 0;
     let lastAnnouncement = null;
     let timedTick = null;
+    let replayJournal = null;
+    let replayView = null;
 
     function saveSnapshot() {
         return { round: state, best, stats, ...(timer !== null ? { timer } : {}) };
@@ -405,6 +419,8 @@
         stopTimedTick();
         stopInput();
         ({ round: state, best, stats, timer = null } = normalizeProgress(saved));
+        if (replayDialog.open) replayDialog.close();
+        replayJournal = replay?.open(progress.replayKey, state) ?? null;
         lastAnnouncement = null;
         announcement.textContent = "";
         render();
@@ -453,12 +469,11 @@
 
     // Give occupied tiles both their value and one-based coordinates in the
     // accessible name. Empty cells still occupy space in the visual grid.
-    function renderTile(tile, value, index) {
+    function renderTile(tile, value, index, size = Math.sqrt(state.board.length)) {
         tile.dataset.value = value;
         const obstacle = value === engine.OBSTACLE;
         tile.textContent = obstacle ? "×" : value || "";
         if (value) {
-            const size = Math.sqrt(state.board.length);
             const row = Math.floor(index / size) + 1;
             const column = (index % size) + 1;
             tile.removeAttribute("aria-hidden");
@@ -538,6 +553,37 @@
         return !state.rewindUsed && state.previous !== null && (timer === null || timer.endedAt === null);
     }
 
+    function renderReplay() {
+        if (!replayView) return;
+        const { journal, index, tiles, peak } = replayView;
+        const frame = replay.frame(journal, index);
+        const size = Math.sqrt(frame.board.length);
+        frame.board.forEach((value, cell) => renderTile(tiles[cell], value, cell, size));
+        const move = formatNumber(frame.moves);
+        let label;
+        if (frame.action === "undo") {
+            label = t("replay.undo", { move }, "Undo · back to move {move}");
+        } else if (frame.action) {
+            label = t("replay.move", { move, direction: t(frame.action) }, "Move {move} · {direction}");
+        } else {
+            label = frame.moves === 0 ? t("replay.start", {}, "Starting board")
+                : t("replay.resume", { move }, "Saved board at move {move}");
+        }
+        replayStep.textContent = t("replay.position", {
+            label, step: formatNumber(index + 1), total: formatNumber(journal.length),
+        }, "{label} · {step} of {total}");
+        replayScore.textContent = formatNumber(frame.score);
+        replayLargestValue.textContent = formatNumber(peak.value);
+        replayPrevious.setAttribute("aria-disabled", String(index === 0));
+        replayNext.setAttribute("aria-disabled", String(index === journal.length - 1));
+    }
+
+    function jumpInReplay(index) {
+        if (!replayView || index === replayView.index || index < 0 || index >= replayView.journal.length) return;
+        replayView.index = index;
+        renderReplay();
+    }
+
     function render({ animateSpawn = false, mergedIndices = [], focusEnd = false } = {}) {
         if (tiles.length !== state.board.length) {
             tiles = createTiles(board);
@@ -557,6 +603,7 @@
         const canUndo = canUndoRound();
         undo.disabled = loadingProgress || !canUndo;
         newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
+        replayGame.disabled = loadingProgress || !replayJournal?.length;
 
         const status = roundStatus();
         renderModeControls(status);
@@ -781,6 +828,13 @@
             }
         }
         setState(next);
+        if (replayJournal) {
+            // Keep the actual spawn and merge outcome, without advancing any RNG
+            // or recomputing a move when the player opens the replay.
+            const spawned = next.lastSpawn === null ? 0 : next.board[next.lastSpawn];
+            const created = effects.mergedIndices.reduce((largest, index) => Math.max(largest, next.board[index]), spawned);
+            replay.record(replayJournal, next, direction, created);
+        }
         if (playFeedback && roundStatus() === "lost") cues.push("gameOver");
         const showAnimation = animate && !motionPreference.matches && !document.hidden;
         if (showAnimation && typeof board.animate === "function") {
@@ -802,13 +856,44 @@
         finishTimedIfExpired();
         stopTimedTick();
         if (timer !== null) timer = readyTimer;
-        update(createRound());
+        const next = createRound();
+        replayJournal = replay?.reset(progress.replayKey, next) ?? null;
+        update(next);
         announce("New game started. Score {score}.");
         focusBoard();
     }
 
     newGame.addEventListener("click", startNewGame);
     playAgain.addEventListener("click", startNewGame);
+    replayGame.addEventListener("click", () => {
+        if (!replayJournal?.length || loadingProgress || endState.hidden) return;
+        bufferedDirection = null;
+        const first = replay.frame(replayJournal, 0);
+        replayView = {
+            journal: replayJournal, index: 0,
+            tiles: createTiles(replayBoard, first.board), peak: replay.largest(replayJournal),
+        };
+        replayNote.hidden = first.moves === 0;
+        renderReplay();
+        replayDialog.showModal();
+    });
+    replayPrevious.addEventListener("click", () => jumpInReplay((replayView?.index ?? 0) - 1));
+    replayNext.addEventListener("click", () => jumpInReplay((replayView?.index ?? 0) + 1));
+    replayLargest.addEventListener("click", () => {
+        if (replayView) jumpInReplay(replayView.peak.index);
+    });
+    replayClose.addEventListener("click", () => replayDialog.close());
+    replayDialog.addEventListener("close", () => {
+        if (replayDialog.open) return;
+        replayView = null;
+        if (!endState.hidden && !replayGame.disabled) replayGame.focus({ preventScroll: true });
+    });
+    replayDialog.addEventListener("keydown", event => {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        jumpInReplay((replayView?.index ?? 0) + (event.key === "ArrowLeft" ? -1 : 1));
+    });
     gameMode.addEventListener("change", () => {
         if (!dailyChallenge && !loadingProgress) {
             const mode = gameMode.value;
@@ -917,6 +1002,7 @@
         const next = engine.rewind(state);
         if (next !== state) {
             update(next);
+            if (replayJournal) replay.record(replayJournal, next, "undo");
             announce("Last move undone. Score {score}.");
             focusBoard();
         }
@@ -1075,6 +1161,7 @@
         tiles.forEach((tile, index) => renderTile(tile, Number(tile.dataset.value), index));
         renderScores();
         renderStats();
+        renderReplay();
         renderPuzzleChoices();
         const status = roundStatus();
         renderModeControls(status);

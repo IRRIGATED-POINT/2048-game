@@ -20,6 +20,7 @@
   <script defer src="achievements.js"></script>
   <script defer src="progress.js"></script>
   <script defer src="sounds.js"></script>
+  <script defer src="replay.js"></script>
   <script defer src="app.js"></script>
   <script defer src="auth.js"></script>
   <script defer src="leaderboard.js"></script>
@@ -176,6 +177,8 @@
             </dl>
             <div class="end-actions">
               <button class="button button-primary" id="continue-game" type="button" data-i18n="game.continue">Keep playing</button>
+              <button class="button button-secondary" id="replay-game" type="button" aria-haspopup="dialog"
+                      aria-controls="replay-dialog" data-i18n="replay.title">Replay</button>
               <button class="button button-secondary" id="play-again" type="button">New game</button>
             </div>
           </div>
@@ -193,6 +196,38 @@
     <p id="achievement-announcement" class="sr-only" role="status" aria-atomic="true"></p>
     <noscript><p class="noscript">Enable JavaScript to play Sumshift.</p></noscript>
   </main>
+
+  <dialog class="replay-dialog" id="replay-dialog" aria-labelledby="replay-title">
+    <div class="dialog-card">
+      <div class="dialog-header">
+        <h2 id="replay-title" data-i18n="replay.title">Replay</h2>
+        <button class="dialog-close" id="replay-close" type="button" aria-label="Close replay"
+                data-i18n-aria-label="replay.close" autofocus>×</button>
+      </div>
+      <dl class="replay-summary">
+        <div>
+          <dt data-i18n="game.score">Score</dt>
+          <dd id="replay-score">0</dd>
+        </div>
+        <div>
+          <dt data-i18n="replay.largestTile">Largest tile</dt>
+          <dd id="replay-largest-value">0</dd>
+        </div>
+      </dl>
+      <div class="board replay-board" id="replay-board" role="group" aria-label="Replay board"
+           data-i18n-aria-label="replay.board"></div>
+      <p class="replay-step" id="replay-step" role="status" aria-live="polite" aria-atomic="true"></p>
+      <div class="replay-actions">
+        <button class="button button-secondary" id="replay-previous" type="button"
+                data-i18n="replay.previous" aria-disabled="true">Previous move</button>
+        <button class="button button-secondary" id="replay-next" type="button"
+                data-i18n="replay.next" aria-disabled="true">Next move</button>
+        <button class="button button-secondary replay-jump" id="replay-largest" type="button"
+                data-i18n="replay.jumpLargest">Jump to largest tile</button>
+      </div>
+      <p class="replay-note" id="replay-note" data-i18n="replay.partialHistory" hidden>This replay begins at the saved board.</p>
+    </div>
+  </dialog>
 
   <dialog id="help-dialog" aria-labelledby="help-title">
     <div class="dialog-card">

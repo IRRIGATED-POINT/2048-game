@@ -32,6 +32,8 @@ When you reach 2048, choose **Keep playing** to go for a higher score. The round
 
 **Merge streak** counts consecutive moves that merge at least one pair of tiles. A valid slide with no merge resets it. A blocked move leaves it alone. Undo restores the previous streak, and the best streak already earned in that round stays recorded. The results screen shows that round's best streak.
 
+Choose **Replay** on the results screen to step through the round, including Undo, or jump to where the largest tile was created. The browser saves the replay for the current round. If you resume a game without its replay history, the recording starts from the saved board.
+
 Arrow keys and WASD both work by default, and you can swipe on the board. Under **Settings → Movement keys**, you can choose either preset, keep both, or choose **Custom**. To assign a key, select the current key beside a direction and press the replacement. Use a different key for each direction. Slide and merge animations respect your reduced-motion preference.
 
 Under **Settings → Color scheme**, choose Forest, Ocean, or Sunset. The browser remembers your color scheme, controls, and language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.

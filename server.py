@@ -77,6 +77,7 @@ STATIC_FILES = {
     "/i18n.js": ("i18n.js", "text/javascript"),
     "/game-locales.js": ("game-locales.js", "text/javascript"),
     "/sounds.js": ("sounds.js", "text/javascript"),
+    "/replay.js": ("replay.js", "text/javascript"),
     "/guide-locales.js": ("guide-locales.js", "text/javascript"),
     "/styles.css": ("styles.css", "text/css"),
     "/game-engine.js": ("game-engine.js", "text/javascript"),
