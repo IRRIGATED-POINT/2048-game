@@ -50,6 +50,7 @@ ASSIST_LIMIT = 3
 GOAL_TILE = 2048
 OBSTACLE = -1
 OBSTACLE_INDICES = {5, 10}
+OBSTACLE_INDICES_BY_SIZE = {3: {1, 7}, 4: OBSTACLE_INDICES, 5: {6, 18}}
 PROGRESS_TABLES = {"classic": "account_progress", "obstacle": "account_obstacle_progress"}
 USERNAME_GUIDANCE = "Use 3–24 letters, numbers, underscores, or hyphens. Start with a letter or number."
 # Each URL maps to an explicit asset under ROOT. Requests cannot name database
@@ -145,30 +146,34 @@ def leaderboard_page(query):
     return int(pages[0])
 
 
-def progress_mode(query):
-    """Read one supported mode. Requests without a mode use the existing Classic save."""
+def progress_options(query):
+    """Read the mode and board size, defaulting to the existing Classic save."""
     invalid_mode = "Choose a valid game mode."
     try:
-        modes = parse_qs(query, keep_blank_values=True, max_num_fields=10).get("mode", ["classic"])
+        options = parse_qs(query, keep_blank_values=True, max_num_fields=10)
     except ValueError as error:
         raise RequestError(HTTPStatus.BAD_REQUEST, invalid_mode) from error
+    modes = options.get("mode", ["classic"])
     if len(modes) != 1 or modes[0] not in PROGRESS_TABLES:
         raise RequestError(HTTPStatus.BAD_REQUEST, invalid_mode)
-    return modes[0]
+    sizes = options.get("size", ["4"])
+    if len(sizes) != 1 or sizes[0] not in ("3", "4", "5"):
+        raise RequestError(HTTPStatus.BAD_REQUEST, "Choose a valid board size.")
+    return modes[0], int(sizes[0])
 
 
-def game_snapshot(value, mode="classic"):
+def game_snapshot(value, mode="classic", size=4):
     """Project a browser snapshot onto the fields shared with the game engine."""
-    if not isinstance(value, dict):
+    if not isinstance(value, dict) or size not in OBSTACLE_INDICES_BY_SIZE:
         return None
     board = value.get("board")
     score = value.get("score")
     moves = value.get("moves")
     acknowledged = value.get("goalAcknowledged")
-    blocked = OBSTACLE_INDICES if mode == "obstacle" else ()
+    blocked = OBSTACLE_INDICES_BY_SIZE[size] if mode == "obstacle" else ()
     if not (
         isinstance(board, list)
-        and len(board) == 16
+        and len(board) == size * size
         and all(
             (type(tile) is int and tile == OBSTACLE) if index in blocked else is_game_tile(tile)
             for index, tile in enumerate(board)
@@ -229,7 +234,7 @@ def encode_saved_round(progress):
     return json.dumps(round_state)
 
 
-def game_progress(value, mode="classic"):
+def game_progress(value, mode="classic", size=4):
     """Validate and normalize the round, undo state, best score and optional stats.
 
     The browser supplies its completed state. These checks enforce the stored
@@ -238,7 +243,7 @@ def game_progress(value, mode="classic"):
     if not isinstance(value, dict):
         return None
     round_state = value.get("round")
-    snapshot = game_snapshot(round_state, mode)
+    snapshot = game_snapshot(round_state, mode, size)
     best = value.get("best")
     if snapshot is None or not is_game_count(best) or best < snapshot["score"]:
         return None
@@ -251,12 +256,12 @@ def game_progress(value, mode="classic"):
         return None
     last_spawn = round_state["lastSpawn"]
     if last_spawn is not None and not (
-        is_game_count(last_spawn) and last_spawn < 16 and snapshot["board"][last_spawn] in (2, 4)
+        is_game_count(last_spawn) and last_spawn < len(snapshot["board"]) and snapshot["board"][last_spawn] in (2, 4)
     ):
         return None
     previous = None
     if round_state["previous"] is not None:
-        previous = game_snapshot(round_state["previous"], mode)
+        previous = game_snapshot(round_state["previous"], mode, size)
         if (
             rewind_used or previous is None
             or previous["moves"] != snapshot["moves"] - 1
@@ -281,8 +286,15 @@ def game_progress(value, mode="classic"):
     return progress
 
 
+def progress_key(user_id, mode, size):
+    # The existing tables remain the source for 4×4 saves and leaderboard scores.
+    if size == 4:
+        return PROGRESS_TABLES[mode], {"user_id": user_id}
+    return "account_sized_progress", {"user_id": user_id, "mode": mode, "board_size": size}
+
+
 class AccountStore:
-    """Store accounts, sessions and a revisioned round per mode in SQLite."""
+    """Store accounts, sessions and a revisioned round per mode and size in SQLite."""
 
     def __init__(self, database):
         self.database = Path(database)
@@ -317,6 +329,15 @@ class AccountStore:
                     revision INTEGER NOT NULL,
                     round_json TEXT NOT NULL,
                     best INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS account_sized_progress (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    mode TEXT NOT NULL CHECK (mode IN ('classic', 'obstacle')),
+                    board_size INTEGER NOT NULL CHECK (board_size IN (3, 5)),
+                    revision INTEGER NOT NULL,
+                    round_json TEXT NOT NULL,
+                    best INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, mode, board_size)
                 );
                 CREATE TABLE IF NOT EXISTS google_identities (
                     subject TEXT PRIMARY KEY NOT NULL,
@@ -368,11 +389,12 @@ class AccountStore:
             user = self.session_account(db, session)
         return {"username": user[1]} if user else None
 
-    def progress_record(self, db, user_id, username, mode="classic"):
+    def progress_record(self, db, user_id, username, mode="classic", size=4):
         """Return the saved round or revision zero for an account's first save."""
-        table = PROGRESS_TABLES[mode]
+        table, key = progress_key(user_id, mode, size)
+        where = " AND ".join(f"{column} = ?" for column in key)
         saved = db.execute(
-            f"SELECT revision, round_json, best FROM {table} WHERE user_id = ?", (user_id,)
+            f"SELECT revision, round_json, best FROM {table} WHERE {where}", tuple(key.values())
         ).fetchone()
         progress = None
         if saved:
@@ -387,14 +409,14 @@ class AccountStore:
             "progress": progress,
         }
 
-    def read_progress(self, session, mode="classic"):
+    def read_progress(self, session, mode="classic", size=4):
         with closing(self.connect()) as db, db:
             # Resolve the session and read the round from one database snapshot.
             db.execute("BEGIN")
             user = self.session_account(db, session)
             if user is None:
                 raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
-            return self.progress_record(db, *user, mode)
+            return self.progress_record(db, *user, mode, size)
 
     def leaderboard(self, page):
         """Rank saved best scores across accounts, with shared ranks for ties."""
@@ -420,7 +442,21 @@ class AccountStore:
             "hasMore": len(rows) > LEADERBOARD_PAGE_SIZE,
         }
 
-    def save_progress(self, session, data, mode="classic"):
+    def write_progress(self, db, user_id, mode, size, revision, progress):
+        table, key = progress_key(user_id, mode, size)
+        columns = ", ".join(key)
+        placeholders = ", ".join("?" for _ in key)
+        db.execute(
+            f"""
+            INSERT INTO {table} ({columns}, revision, round_json, best)
+            VALUES ({placeholders}, ?, ?, ?)
+            ON CONFLICT({columns}) DO UPDATE SET
+                revision = excluded.revision, round_json = excluded.round_json, best = excluded.best
+            """,
+            (*key.values(), revision, encode_saved_round(progress), progress["best"]),
+        )
+
+    def save_progress(self, session, data, mode="classic", size=4):
         """Apply a save against the browser's last known revision.
 
         A stale revision receives the current round. A higher best score or
@@ -434,12 +470,11 @@ class AccountStore:
             if user is None or data.get("username") != user[1]:
                 raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
             revision = data.get("revision")
-            progress = game_progress(data.get("progress"), mode)
+            progress = game_progress(data.get("progress"), mode, size)
             if not is_game_count(revision) or progress is None:
                 raise RequestError(HTTPStatus.BAD_REQUEST, "Invalid game progress.")
 
-            table = PROGRESS_TABLES[mode]
-            current = self.progress_record(db, *user, mode)
+            current = self.progress_record(db, *user, mode, size)
             saved_progress = current["progress"]
             current_revision = current["revision"]
             user_id, username = user
@@ -456,25 +491,14 @@ class AccountStore:
                     saved_progress["best"] = best
                     if merged_stats != previous_stats:
                         saved_progress["stats"] = merged_stats
-                    db.execute(
-                        f"UPDATE {table} SET best = ?, round_json = ?, revision = ? WHERE user_id = ?",
-                        (best, encode_saved_round(saved_progress), next_revision, user_id),
-                    )
+                    self.write_progress(db, user_id, mode, size, next_revision, saved_progress)
                     current["revision"] = next_revision
                 return HTTPStatus.CONFLICT, current
 
             progress["best"] = best
             if "stats" in progress or (saved_progress and "stats" in saved_progress) or merged_stats != incoming_stats:
                 progress["stats"] = merged_stats
-            db.execute(
-                f"""
-                INSERT INTO {table} (user_id, revision, round_json, best)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(user_id) DO UPDATE SET
-                    revision = excluded.revision, round_json = excluded.round_json, best = excluded.best
-                """,
-                (user_id, next_revision, encode_saved_round(progress), best),
-            )
+            self.write_progress(db, user_id, mode, size, next_revision, progress)
             return HTTPStatus.OK, {"username": username, "revision": next_revision, "progress": progress}
 
     def new_session(self, db, user_id, previous_session):
@@ -724,7 +748,9 @@ class SumshiftHandler(BaseHTTPRequestHandler):
             elif google_callback:
                 self.finish_google(query)
             elif route == "/api/progress":
-                self.send_json(HTTPStatus.OK, self.server.accounts.read_progress(self.session(), progress_mode(query)))
+                self.send_json(
+                    HTTPStatus.OK, self.server.accounts.read_progress(self.session(), *progress_options(query))
+                )
             elif route == "/api/leaderboard":
                 self.send_json(HTTPStatus.OK, self.server.accounts.leaderboard(leaderboard_page(query)))
             elif route == "/api/daily":
@@ -871,8 +897,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
 
     def handle_post(self, route, query=""):
         if route == "/api/progress":
-            mode = progress_mode(query)
-            status, progress = self.server.accounts.save_progress(self.session(), self.read_json(), mode)
+            options = progress_options(query)
+            status, progress = self.server.accounts.save_progress(self.session(), self.read_json(), *options)
             self.send_json(status, progress)
             return
         if route in {GOOGLE_COMPLETE_PATH, GOOGLE_CANCEL_PATH}:

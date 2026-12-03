@@ -55,6 +55,8 @@
     const undo = document.getElementById("undo");
     const gameModePicker = document.getElementById("game-mode-picker");
     const gameMode = document.getElementById("game-mode");
+    const boardSizePicker = document.getElementById("board-size-picker");
+    const boardSizeSelect = document.getElementById("board-size");
     const obstacleNote = document.getElementById("obstacle-note");
     const puzzlePanel = document.getElementById("puzzle-panel");
     const puzzleSelect = document.getElementById("puzzle-select");
@@ -202,10 +204,11 @@
     function normalizeProgress(saved) {
         const puzzle = progress.puzzle;
         const timed = roundMode() === "timed";
-        const validRound = engine.isValidState(saved?.round);
-        const matchingMode = puzzle
+        const correctSize = !saved?.round || saved.round.board?.length === boardSize() ** 2;
+        const validRound = correctSize && engine.isValidState(saved?.round);
+        const matchingMode = correctSize && (puzzle
             ? !saved?.round || engine.isValidPuzzleState(saved.round, puzzle)
-            : !validRound || saved.round.board.includes(engine.OBSTACLE) === (roundMode() === "obstacle");
+            : !validRound || saved.round.board.includes(engine.OBSTACLE) === (roundMode() === "obstacle"));
         const validTimer = timed && engine.isValidTimer(saved?.timer) && (saved.timer.startedAt !== null ||
             (validRound && saved.round.moves === 0 && saved.round.score === 0 && engine.getStatus(saved.round) === "playing"));
         const validSave = validRound && matchingMode && (!timed || validTimer);
@@ -229,6 +232,10 @@
         return dailyChallenge ? "classic" : progress.mode ?? "classic";
     }
 
+    function boardSize() {
+        return progress.boardSize ?? 4;
+    }
+
     function roundStatus() {
         if (timer !== null && timer.endedAt !== null) return "lost";
         return engine.getStatus(state, progress.puzzle);
@@ -236,7 +243,7 @@
 
     function createRound() {
         if (progress.puzzle) return engine.createPuzzle(progress.puzzle);
-        return engine.createGame(dailyChallenge ? daily.initialRandom(dailyChallenge.seed) : Math.random, roundMode());
+        return engine.createGame(dailyChallenge ? daily.initialRandom(dailyChallenge.seed) : Math.random, roundMode(), boardSize());
     }
 
     function continueTimedRound(round) {
@@ -282,6 +289,9 @@
         const puzzle = progress.puzzle;
         gameMode.value = roundMode();
         gameMode.disabled = loadingProgress;
+        boardSizePicker.hidden = Boolean(dailyChallenge || puzzle);
+        boardSizeSelect.value = String(boardSize());
+        boardSizeSelect.disabled = loadingProgress || boardSizePicker.hidden;
         obstacleNote.hidden = gameMode.value !== "obstacle";
         puzzlePanel.hidden = !puzzle;
         assistPanel.hidden = Boolean(puzzle);
@@ -314,9 +324,10 @@
 
     let { round: state, best, stats, timer = null } = normalizeProgress(progress.loadGuest());
 
-    // These are fixed cells in row-major order. A temporary animation layer moves
-    // copies of the tiles while these cells continue to represent their positions.
+    // Keep the cells fixed in row-major order until the board size changes.
+    // A temporary layer animates copies over the fixed positions.
     function createTiles(grid) {
+        grid.dataset.boardSize = String(Math.sqrt(state.board.length));
         const cells = state.board.map(() => {
             const cell = document.createElement("div");
             cell.className = "tile";
@@ -327,8 +338,8 @@
         return cells;
     }
 
-    const tiles = createTiles(board);
-    const previewTiles = createTiles(assistPreviewBoard);
+    let tiles = createTiles(board);
+    let previewTiles = createTiles(assistPreviewBoard);
 
     let gesture = null;
     let activeMotion = null;
@@ -441,8 +452,9 @@
         const obstacle = value === engine.OBSTACLE;
         tile.textContent = obstacle ? "×" : value || "";
         if (value) {
-            const row = Math.floor(index / 4) + 1;
-            const column = (index % 4) + 1;
+            const size = Math.sqrt(state.board.length);
+            const row = Math.floor(index / size) + 1;
+            const column = (index % size) + 1;
             tile.removeAttribute("aria-hidden");
             const label = obstacle ? "Obstacle, row {row}, column {column}" : "{value}, row {row}, column {column}";
             tile.setAttribute("aria-label", t(label, { value, row, column }));
@@ -467,11 +479,13 @@
             statsFirst2048.dataset.empty = "true";
             return;
         }
-        statsContext.textContent = dailyChallenge
+        const context = dailyChallenge
             ? t("stats.daily", { date: dailyChallenge.date }, "Daily Challenge · {date}")
             : puzzle ? t("stats.puzzle", { challenge: puzzleName(puzzle) }, "Puzzle · {challenge}")
             : timer !== null ? t("game.modeTimed", {}, "90 seconds")
             : roundMode() === "obstacle" ? t("game.modeObstacle", {}, "Obstacle") : t("game.modeClassic", {}, "Classic");
+        statsContext.textContent = dailyChallenge || puzzle || boardSize() === 4 ? context
+            : t("stats.boardSize", { mode: context, size: formatNumber(boardSize()) }, "{mode} · {size}×{size}");
         statsBest.textContent = formatNumber(best);
         statsLargest.textContent = formatNumber(stats.largestTile);
         statsFirst2048.dataset.empty = String(stats.first2048Moves === null);
@@ -516,6 +530,10 @@
     }
 
     function render({ animateSpawn = false, mergedIndices = [], focusEnd = false } = {}) {
+        if (tiles.length !== state.board.length) {
+            tiles = createTiles(board);
+            previewTiles = createTiles(assistPreviewBoard);
+        }
         state.board.forEach((value, index) => {
             const tile = tiles[index];
             renderTile(tile, value, index);
@@ -773,6 +791,14 @@
             focusBoard();
         }
     });
+    boardSizeSelect.addEventListener("change", () => {
+        if (!boardSizeSelect.disabled) {
+            const size = Number(boardSizeSelect.value);
+            finishTimedIfExpired();
+            void progress.setBoardSize(size);
+            focusBoard();
+        }
+    });
     puzzleSelect.addEventListener("change", () => {
         if (progress.puzzle && !loadingProgress) {
             void progress.setPuzzle(puzzleSelect.value);
@@ -964,7 +990,8 @@
     // inputs. Only a recognized movement key in a playable round is consumed.
     document.addEventListener("keydown", (event) => {
         if (loadingProgress || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-            event.target === assistStrategy || event.target === gameMode || event.target === puzzleSelect || isDialogOpen()) {
+            event.target === assistStrategy || event.target === gameMode || event.target === boardSizeSelect ||
+            event.target === puzzleSelect || isDialogOpen()) {
             return;
         }
         const key = normalizeKey(event.key);

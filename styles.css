@@ -448,6 +448,10 @@ h1 span {
   font-weight: 700;
 }
 
+.board-size-picker {
+  display: contents;
+}
+
 .game-mode-picker p {
   grid-column: 1 / -1;
   color: var(--muted);
@@ -771,18 +775,28 @@ h1 span {
 }
 
 /* The live board and both example boards share this grid and tile palette.
-   The game controller reuses its cells, updating each tile's data-value. */
+   The game controller sets the size of the live and preview boards. */
 .board {
+  --board-size: 4;
+  --tile-font-scale: calc(4 / var(--board-size));
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
+  grid-template: repeat(var(--board-size), minmax(0, 1fr)) / repeat(var(--board-size), minmax(0, 1fr));
   gap: clamp(.33rem, 1vw, .67rem);
   aspect-ratio: 1;
   border-radius: 12px;
   touch-action: none;
   user-select: none;
   container-type: inline-size;
+}
+
+.board[data-board-size="3"] {
+  --board-size: 3;
+}
+
+.board[data-board-size="5"] {
+  --board-size: 5;
 }
 
 .tile {
@@ -793,7 +807,7 @@ h1 span {
   border: 1px solid var(--empty-tile-line);
   border-radius: clamp(.5rem, 1.3vw, .86rem);
   background: var(--empty-tile);
-  font-size: clamp(1rem, 10cqi, 3.45rem);
+  font-size: calc(clamp(1rem, 10cqi, 3.45rem) * var(--tile-font-scale));
   font-weight: 770;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -832,21 +846,21 @@ h1 span {
 .tile[data-value="128"],
 .tile[data-value="256"],
 .tile[data-value="512"] {
-  font-size: clamp(.94rem, 8.5cqi, 2.95rem);
+  font-size: calc(clamp(.94rem, 8.5cqi, 2.95rem) * var(--tile-font-scale));
 }
 
 .tile[data-value="1024"],
 .tile[data-value="2048"],
 .tile[data-value="4096"],
 .tile[data-value="8192"] {
-  font-size: clamp(.88rem, 7.05cqi, 2.45rem);
+  font-size: calc(clamp(.88rem, 7.05cqi, 2.45rem) * var(--tile-font-scale));
 }
 
 .tile[data-value="16384"],
 .tile[data-value="32768"],
 .tile[data-value="65536"],
 .tile[data-value="131072"] {
-  font-size: clamp(.8rem, 5.8cqi, 2.1rem);
+  font-size: calc(clamp(.8rem, 5.8cqi, 2.1rem) * var(--tile-font-scale));
 }
 
 /* During a move, the temporary layer paints tile copies at measured positions.

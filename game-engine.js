@@ -3,17 +3,22 @@
 
   /**
    * Shared rules for live games, move previews, and simulations.
-   * Boards contain 16 cells in row-major order. A zero is an empty cell and
+   * Boards list cells in row-major order. A zero is an empty cell and
    * tiles hold powers of two. Obstacle mode marks two fixed cells with -1.
    * Treat boards and round states as snapshots so undo can retain them.
    */
-  const SIZE = 4;
-  const CELL_COUNT = SIZE * SIZE;
+  const BOARD_SIZES = Object.freeze([3, 4, 5]);
+  const DEFAULT_BOARD_SIZE = 4;
   const GOAL = 2048;
   const TIMED_DURATION_MS = 90_000;
   const ASSIST_LIMIT = 3;
   const OBSTACLE = -1;
   const OBSTACLE_INDICES = Object.freeze([5, 10]);
+  const obstacleCells = {
+    3: [1, 7],
+    4: OBSTACLE_INDICES,
+    5: [6, 18],
+  };
   const PUZZLES = Object.freeze([
     {
       id: '256-in-8',
@@ -64,17 +69,23 @@
   // Each line is a row or column. Offset zero is the edge tiles move toward.
   // This ordering lets every direction use the same compression and merge pass.
   const positions = new Map([
-    ['up', (line, offset) => offset * SIZE + line],
-    ['down', (line, offset) => (SIZE - 1 - offset) * SIZE + line],
-    ['left', (line, offset) => line * SIZE + offset],
-    ['right', (line, offset) => line * SIZE + SIZE - 1 - offset],
+    ['up', (line, offset, size) => offset * size + line],
+    ['down', (line, offset, size) => (size - 1 - offset) * size + line],
+    ['left', (line, offset, size) => line * size + offset],
+    ['right', (line, offset, size) => line * size + size - 1 - offset],
   ]);
+
+  function boardSize(board) {
+    if (!Array.isArray(board)) return null;
+    const size = Math.sqrt(board.length);
+    return BOARD_SIZES.includes(size) ? size : null;
+  }
 
   // Mutates a newly allocated board. Each spawn draws a uniform empty cell,
   // then uses a separate draw for the 90% chance of a 2 or 10% chance of a 4.
   function spawnTile(board, random) {
     const empty = [];
-    for (let index = 0; index < CELL_COUNT; index += 1) {
+    for (let index = 0; index < board.length; index += 1) {
       if (board[index] === 0) empty.push(index);
     }
     if (empty.length === 0) return null;
@@ -89,10 +100,11 @@
    * to reproduce the opening. The round carries score, completed moves, assist
    * usage, goal acknowledgement, and at most one undo snapshot.
    */
-  function createGame(random = Math.random, mode = 'classic') {
-    const board = Array(CELL_COUNT).fill(0);
+  function createGame(random = Math.random, mode = 'classic', size = DEFAULT_BOARD_SIZE) {
+    const boardWidth = BOARD_SIZES.includes(size) ? size : DEFAULT_BOARD_SIZE;
+    const board = Array(boardWidth * boardWidth).fill(0);
     if (mode === 'obstacle') {
-      for (const index of OBSTACLE_INDICES) board[index] = OBSTACLE;
+      for (const index of obstacleCells[boardWidth]) board[index] = OBSTACLE;
     }
     spawnTile(board, random);
     spawnTile(board, random);
@@ -116,12 +128,12 @@
     };
   }
 
-  function mergeSegment(tiles, position, line, writeOffset, result, effects) {
+  function mergeSegment(tiles, position, line, writeOffset, result, effects, size) {
     let points = 0;
     for (let index = 0; index < tiles.length; index += 1) {
       const tile = tiles[index];
       const following = tiles[index + 1];
-      const to = position(line, writeOffset);
+      const to = position(line, writeOffset, size);
       effects?.movements.push({ from: tile.from, to, value: tile.value });
 
       let value = tile.value;
@@ -147,20 +159,21 @@
    */
   function slide(board, direction, captureEffects = false) {
     const position = positions.get(direction);
-    if (!position) return null;
+    const size = boardSize(board);
+    if (!position || size === null) return null;
 
-    const result = Array(CELL_COUNT).fill(0);
+    const result = Array(board.length).fill(0);
     const effects = captureEffects ? { movements: [], mergedIndices: [] } : null;
     let points = 0;
 
-    for (let line = 0; line < SIZE; line += 1) {
+    for (let line = 0; line < size; line += 1) {
       const tiles = [];
       let segmentStart = 0;
-      for (let offset = 0; offset < SIZE; offset += 1) {
-        const from = position(line, offset);
+      for (let offset = 0; offset < size; offset += 1) {
+        const from = position(line, offset, size);
         const value = board[from];
         if (value === OBSTACLE) {
-          points += mergeSegment(tiles, position, line, segmentStart, result, effects);
+          points += mergeSegment(tiles, position, line, segmentStart, result, effects, size);
           tiles.length = 0;
           result[from] = OBSTACLE;
           segmentStart = offset + 1;
@@ -168,7 +181,7 @@
           tiles.push({ from, value });
         }
       }
-      points += mergeSegment(tiles, position, line, segmentStart, result, effects);
+      points += mergeSegment(tiles, position, line, segmentStart, result, effects, size);
     }
 
     if (result.every((value, index) => value === board[index])) return null;
@@ -188,6 +201,8 @@
   // The first 2048 pauses play until the player acknowledges the goal.
   // After that, any empty cell or matching adjacent pair keeps play going.
   function getStatus({ board, moves, goalAcknowledged }, puzzle = null) {
+    const size = boardSize(board);
+    if (size === null) return 'lost';
     if (puzzle) {
       if (board.some(value => value >= puzzle.target)) return 'won';
       if (moves >= puzzle.maxMoves) return 'lost';
@@ -195,15 +210,15 @@
       return 'won';
     }
 
-    for (let index = 0; index < CELL_COUNT; index += 1) {
+    for (let index = 0; index < board.length; index += 1) {
       const value = board[index];
       if (value === OBSTACLE) continue;
       // Checking only the right and lower neighbors visits each pair once.
-      const hasRightNeighbor = index % SIZE < SIZE - 1;
-      const hasLowerNeighbor = index + SIZE < CELL_COUNT;
+      const hasRightNeighbor = index % size < size - 1;
+      const hasLowerNeighbor = index + size < board.length;
       if (value === 0 ||
           (hasRightNeighbor && value === board[index + 1]) ||
-          (hasLowerNeighbor && value === board[index + SIZE])) {
+          (hasLowerNeighbor && value === board[index + size])) {
         return 'playing';
       }
     }
@@ -343,12 +358,12 @@
     };
   }
 
-  function isSnapshot(value, obstacleMode) {
+  function isSnapshot(value, obstacles, size) {
     return Boolean(value &&
       Array.isArray(value.board) &&
-      value.board.length === CELL_COUNT &&
+      value.board.length === size * size &&
       Array.from(value.board).every((cell, index) => (
-        obstacleMode && OBSTACLE_INDICES.includes(index) ? cell === OBSTACLE : isTile(cell)
+        obstacles?.includes(index) ? cell === OBSTACLE : isTile(cell)
       )) &&
       isCount(value.score) &&
       isCount(value.moves) &&
@@ -361,11 +376,13 @@
    * Check the shape and internal consistency of a saved round before resuming.
    * Older saves can omit `assistsUsed`, which the engine treats as zero.
    */
-  function isValidState(value, mode) {
+  function isValidState(value, mode, size = boardSize(value?.board)) {
+    if (!BOARD_SIZES.includes(size)) return false;
     const obstacleMode = mode === undefined
       ? Array.isArray(value?.board) && value.board.includes(OBSTACLE)
       : mode === 'obstacle';
-    if (!isSnapshot(value, obstacleMode) || typeof value.rewindUsed !== 'boolean') return false;
+    const obstacles = obstacleMode ? obstacleCells[size] : null;
+    if (!isSnapshot(value, obstacles, size) || typeof value.rewindUsed !== 'boolean') return false;
     if (value.assistsUsed !== undefined && (!isCount(value.assistsUsed) || value.assistsUsed > ASSIST_LIMIT)) {
       return false;
     }
@@ -376,7 +393,7 @@
     );
     const validPrevious = previous === null || (
       !value.rewindUsed &&
-      isSnapshot(previous, obstacleMode) &&
+      isSnapshot(previous, obstacles, size) &&
       previous.moves === value.moves - 1 &&
       previous.score <= value.score
     );
@@ -385,7 +402,8 @@
   }
 
   function isValidPuzzleState(round, puzzle) {
-    if (!isValidState(round, 'classic') || round.moves > puzzle.maxMoves || round.lastSpawn !== null) return false;
+    if (!isValidState(round, 'classic', boardSize(puzzle.board)) ||
+        round.moves > puzzle.maxMoves || round.lastSpawn !== null) return false;
 
     const tileTotal = board => board.reduce((total, tile) => total + tile, 0);
     const startingTotal = tileTotal(puzzle.board);
@@ -399,6 +417,9 @@
   }
 
   globalThis.SumshiftEngine = Object.freeze({
+    BOARD_SIZES,
+    DEFAULT_BOARD_SIZE,
+    boardSize,
     OBSTACLE,
     OBSTACLE_INDICES,
     TIMED_DURATION_MS,

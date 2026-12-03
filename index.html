@@ -79,6 +79,14 @@
           <option value="puzzle" data-i18n="game.modePuzzle">Puzzle</option>
           <option value="timed" data-i18n="game.modeTimed">90 seconds</option>
         </select>
+        <div class="board-size-picker" id="board-size-picker" hidden>
+          <label for="board-size" data-i18n="game.boardSize">Board size</label>
+          <select class="settings-select" id="board-size" disabled>
+            <option value="3">3 × 3</option>
+            <option value="4" selected>4 × 4</option>
+            <option value="5">5 × 5</option>
+          </select>
+        </div>
         <p id="obstacle-note" data-i18n="game.obstacleNote" hidden>Two fixed obstacles block slides. New tiles never spawn on those cells.</p>
       </div>
       <div class="timed-panel" id="timed-panel" hidden>
@@ -136,7 +144,7 @@
 
     <section class="play-area" aria-label="Play area" data-i18n-aria-label="game.playArea">
       <div class="board-frame">
-        <!-- app.js creates the 16 fixed cells and manages the result overlay. -->
+        <!-- app.js creates the cells for the selected size and manages the result overlay. -->
         <div id="board" class="board" role="group" aria-label="Game board" data-i18n-aria-label="game.board"
              aria-describedby="controls-hint" tabindex="-1"></div>
         <div id="end-state" class="end-state" role="group"

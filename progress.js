@@ -1,13 +1,14 @@
 (() => {
     "use strict";
 
-    // Classic and Obstacle each use their own round, best score, and revision.
+    // Classic and Obstacle each use their own round, best score, and revision per size.
     // Daily Challenge, Puzzle, and timed rounds stay in the browser and are scoped to the player.
     // Signed-in rounds also keep a local cache so play can continue during an outage.
     const engine = globalThis.SumshiftEngine;
     const puzzles = engine.PUZZLES ?? [];
     const guestKey = "sumshift.v1";
     const modeKey = "sumshift.mode.v1";
+    const sizeKey = "sumshift.board-size.v1";
     const puzzlePreferenceKey = "sumshift.puzzle-choice.v1";
     const requestedDate = new URLSearchParams(location.search).get("daily");
     const dailySeed = globalThis.SumshiftDaily?.seedForDate(requestedDate) ?? null;
@@ -20,6 +21,8 @@
     let selectedPuzzle = puzzles.find(puzzle => puzzle.id === savedPuzzleId) ?? puzzles[0] ?? null;
     const savedMode = dailyChallenge ? "classic" : read(modeKey);
     let selectedMode = canSelectMode(savedMode) ? savedMode : "classic";
+    const savedSize = read(sizeKey);
+    let selectedSize = engine.BOARD_SIZES.includes(savedSize) ? savedSize : engine.DEFAULT_BOARD_SIZE;
     let active = null;
     let statusMessage = "";
 
@@ -41,20 +44,32 @@
         }
     }
 
-    function modeSaveKey(key, mode) {
-        return mode === "obstacle" ? key + ".obstacle" : key;
+    function sizeSaveKey(key, size) {
+        return size === engine.DEFAULT_BOARD_SIZE ? key : key + `.${size}x${size}`;
+    }
+
+    function regularSaveKey(key, mode, size) {
+        return sizeSaveKey(mode === "obstacle" ? key + ".obstacle" : key, size);
     }
 
     function canSelectMode(mode) {
         return ["classic", "obstacle", "timed"].includes(mode) || (mode === "puzzle" && selectedPuzzle !== null);
     }
 
+    function boardSizeLocked() {
+        return dailyChallenge !== null || selectedMode === "puzzle";
+    }
+
+    function currentBoardSize() {
+        return boardSizeLocked() ? engine.DEFAULT_BOARD_SIZE : selectedSize;
+    }
+
     function browserSaveKey(username) {
         const player = username ? "account." + username.toLowerCase() : "guest";
         if (dailyChallenge) return `sumshift.daily.v1.${dailyChallenge.date}.${player}`;
         if (selectedMode === "puzzle") return `sumshift.puzzle.v1.${selectedPuzzle.id}.${player}`;
-        if (selectedMode === "timed") return `sumshift.timed.v1.${player}`;
-        return username ? null : modeSaveKey(guestKey, selectedMode);
+        if (selectedMode === "timed") return sizeSaveKey(`sumshift.timed.v1.${player}`, selectedSize);
+        return username ? null : regularSaveKey(guestKey, selectedMode, selectedSize);
     }
 
     function loadGuest() {
@@ -73,13 +88,11 @@
     }
 
     function saveInBrowser(key, progress) {
-        if (selectedMode === "timed") {
-            const savedBest = read(key)?.best;
-            if (Number.isSafeInteger(savedBest) && savedBest > progress.best) {
-                // Another tab may have finished a better round since this one loaded.
-                progress = { ...progress, best: savedBest };
-                game.raiseBest(savedBest);
-            }
+        const savedBest = read(key)?.best;
+        if (Number.isSafeInteger(savedBest) && savedBest > progress.best) {
+            // Another tab may have set a higher best in this save since this one loaded.
+            progress = { ...progress, best: savedBest };
+            game.raiseBest(savedBest);
         }
         showStatus(write(key, progress) ? "Saved in this browser." : "This browser could not save your game.");
     }
@@ -88,8 +101,8 @@
         return Number.isSafeInteger(revision) && revision >= 0;
     }
 
-    function validProgress(progress, mode) {
-        return progress && engine.isValidState(progress.round, mode) &&
+    function validProgress(progress, mode, size) {
+        return progress && engine.isValidState(progress.round, mode, size) &&
             Number.isSafeInteger(progress.best) && progress.best >= progress.round.score;
     }
 
@@ -127,6 +140,7 @@
         }
         return left.score === right.score && left.moves === right.moves &&
             left.goalAcknowledged === right.goalAcknowledged &&
+            left.board.length === right.board.length &&
             left.board.every((value, index) => value === right.board[index]);
     }
 
@@ -145,7 +159,7 @@
         return sent && round && saved.revision > revision && sameRound(sent, round);
     }
 
-    async function request(username, mode, payload) {
+    async function request(username, mode, size, payload) {
         const abort = new AbortController();
         const timeout = setTimeout(() => abort.abort(), 5000);
         try {
@@ -158,8 +172,11 @@
                 // The account cache still covers requests that do not complete.
                 options.keepalive = true;
             }
-            const path = mode === "obstacle" ? "/api/progress?mode=obstacle" : "/api/progress";
-            const response = await fetch(path, options);
+            const params = new URLSearchParams();
+            if (mode === "obstacle") params.set("mode", mode);
+            if (size !== engine.DEFAULT_BOARD_SIZE) params.set("size", size);
+            const query = params.toString();
+            const response = await fetch("/api/progress" + (query ? "?" + query : ""), options);
             if (response.status === 401) {
                 return { signInRequired: true };
             }
@@ -170,7 +187,7 @@
             }
             const data = await response.json();
             if (data?.username !== username || !validRevision(data.revision) ||
-                (data.revision === 0 ? data.progress !== null : !validProgress(data.progress, mode))) {
+                (data.revision === 0 ? data.progress !== null : !validProgress(data.progress, mode, size))) {
                 throw new Error("Invalid account save.");
             }
             return { ...data, conflict: response.status === 409 };
@@ -191,6 +208,13 @@
         if (dailyChallenge || mode === selectedMode || !canSelectMode(mode)) return;
         selectedMode = mode;
         write(modeKey, mode);
+        if (selectedUsername !== undefined) return restoreSelected(selectedUsername);
+    }
+
+    function setBoardSize(size) {
+        if (boardSizeLocked() || size === selectedSize || !engine.BOARD_SIZES.includes(size)) return;
+        selectedSize = size;
+        write(sizeKey, size);
         if (selectedUsername !== undefined) return restoreSelected(selectedUsername);
     }
 
@@ -221,7 +245,8 @@
         const account = {
             username,
             mode: selectedMode,
-            key: modeSaveKey("sumshift.account.v1." + username.toLowerCase(), selectedMode),
+            size: selectedSize,
+            key: regularSaveKey("sumshift.account.v1." + username.toLowerCase(), selectedMode, selectedSize),
             revision: 0,
             pending: false,
             progress: null,
@@ -232,22 +257,22 @@
         game.setLoading(true);
         showStatus("Loading account progress…");
 
-        // A rapid switch back to the same mode waits for its previous writer.
+        // A rapid switch back to the same mode and size waits for its previous writer.
         const previousWrite = writes.get(account.key);
         if (previousWrite) {
             await previousWrite;
             if (active !== account) return;
         }
         const candidate = read(account.key);
-        const cached = validRevision(candidate?.revision) && validProgress(candidate.progress, account.mode)
+        const cached = validRevision(candidate?.revision) && validProgress(candidate.progress, account.mode, account.size)
             ? candidate : null;
-        const remote = await request(username, account.mode).catch(() => null);
-        // The player or mode may have selected a different save while this was in flight.
+        const remote = await request(username, account.mode, account.size).catch(() => null);
+        // The player may have selected a different save while this was in flight.
         if (active !== account) {
             return;
         }
         const saved = remote?.signInRequired ? null : remote;
-        const sent = engine.isValidState(cached?.sent, account.mode) ? cached.sent : null;
+        const sent = engine.isValidState(cached?.sent, account.mode, account.size) ? cached.sent : null;
         // Restore from cache when the server has no usable save, or when queued local
         // moves build on the same revision or an earlier round we can confirm landed.
         const useCache = cached && (!saved?.progress || (cached.pending &&
@@ -278,7 +303,7 @@
 
     async function sendPending(account) {
         let restoredNewer = false;
-        // Let a mode's write drain after switching modes for the same account.
+        // Let a write drain after switching boards for the same account.
         while (selectedUsername === account.username && account.pending) {
             const previousSent = account.sent;
             // Reconcile a write whose response was lost before sending newer moves.
@@ -288,7 +313,7 @@
 
             let saved;
             try {
-                saved = await request(account.username, account.mode, {
+                saved = await request(account.username, account.mode, account.size, {
                     username: account.username,
                     revision: account.revision,
                     progress: snapshot,
@@ -376,6 +401,7 @@
     globalThis.SumshiftProgress = {
         dailyChallenge,
         get mode() { return selectedMode; },
+        get boardSize() { return currentBoardSize(); },
         get puzzle() { return selectedMode === "puzzle" ? selectedPuzzle : null; },
         loadGuest,
         attach(handlers) {
@@ -387,9 +413,10 @@
         save,
         setAccount,
         setMode,
+        setBoardSize,
         setPuzzle,
         async flush() {
-            // Sign-out waits for the active round and any previous mode still saving.
+            // Sign-out waits for the active round and any previous board still saving.
             void flush();
             await Promise.all(writes.values());
         },

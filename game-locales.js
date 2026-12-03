@@ -23,6 +23,7 @@ globalThis.SumshiftGameMessages = {
     "game.modeObstacle": ["障碍", "Obstáculos", "Obstacles", "障害物"],
     "game.modePuzzle": ["谜题", "Retos", "Défis", "パズル"],
     "game.modeTimed": ["90 秒", "90 segundos", "90 secondes", "90秒"],
+    "game.boardSize": ["棋盘大小", "Tamaño del tablero", "Taille de la grille", "盤面サイズ"],
     "timed.timeRemaining": ["剩余时间", "Tiempo restante", "Temps restant", "残り時間"],
     "timed.instruction": [
         "第一步后开始计时。",
@@ -158,6 +159,7 @@ globalThis.SumshiftGameMessages = {
     "stats.loading": ["正在加载统计…", "Cargando estadísticas…", "Chargement des statistiques…", "成績を読み込んでいます…"],
     "stats.daily": ["每日挑战 · {date}", "Desafío diario · {date}", "Défi du jour · {date}", "デイリーチャレンジ · {date}"],
     "stats.puzzle": ["谜题 · {challenge}", "Reto · {challenge}", "Défi · {challenge}", "パズル · {challenge}"],
+    "stats.boardSize": ["{mode} · {size}×{size}", "{mode} · {size}×{size}", "{mode} · {size}×{size}", "{mode} · {size}×{size}"],
     "leaderboard.title": ["排行榜", "Clasificación", "Classement", "ランキング"],
     "leaderboard.close": ["关闭排行榜", "Cerrar la clasificación", "Fermer le classement", "ランキングを閉じる"],
     "leaderboard.fileHelp": [
@@ -344,6 +346,7 @@ Object.assign(globalThis.SumshiftGameMessages, {
     "Request body timed out.": ["读取请求正文超时。","Se agotó el tiempo de espera para recibir el cuerpo de la solicitud.","Le délai de réception du corps de la requête a expiré.","リクエスト本文の受信がタイムアウトしました。"],
     "Invalid JSON request.": ["JSON 请求无效。","La solicitud JSON no es válida.","La requête JSON est invalide.","JSONリクエストが無効です。"],
     "Send a JSON object.": ["请发送 JSON 对象。","Envía un objeto JSON.","Envoyez un objet JSON.","JSONオブジェクトを送ってください。"],
+    "Choose a valid board size.": ["请选择有效的棋盘大小。","Elige un tamaño de tablero válido.","Choisissez une taille de grille valide.","有効な盤面サイズを選んでください。"],
     "Saved in this browser.": ["已保存在此浏览器中。", "Guardado en este navegador.", "Partie enregistrée dans ce navigateur.", "このブラウザーに保存しました。"],
     "This browser could not save your game.": ["此浏览器无法保存游戏。", "Este navegador no pudo guardar tu partida.", "Ce navigateur n’a pas pu enregistrer votre partie.", "このブラウザーではゲームを保存できませんでした。"],
     "Loading account progress…": ["正在加载账户进度…","Cargando el progreso de tu cuenta…","Chargement de la progression de votre compte…","アカウントの進行状況を読み込んでいます…"],

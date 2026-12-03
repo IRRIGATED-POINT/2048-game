@@ -24,7 +24,9 @@ You can also open `index.html` directly for guest play. Use the server address t
 
 ## Play a round
 
-The 4×4 board starts with two tiles. A move slides every tile in one direction. When two matching tiles meet, they merge. Each tile can merge once per move, and each merge adds the new tile's value to your score. After a move changes the board, an empty square receives a new tile. It is a 2 with 90% probability and a 4 otherwise.
+Choose **Board size** to play on a 3×3, 4×4, or 5×5 grid in Classic, Obstacle, or 90-second mode. Each combination of mode and size keeps its own board, high score, and stats, so you can switch sizes and resume. Puzzle and Daily Challenge use fixed 4×4 boards.
+
+New Classic, Obstacle, and 90-second boards start with two tiles. A move slides every tile in one direction. When two matching tiles meet, they merge. Each tile can merge once per move, and each merge adds the new tile's value to your score. After a move changes the board, an empty square receives a new tile. It is a 2 with 90% probability and a 4 otherwise.
 
 When you reach 2048, choose **Keep playing** to go for a higher score. The round ends when the board has no legal moves. You can undo one move per round. Undo restores the earlier board and score, while your best score and spent strategy moves stay recorded.
 
@@ -32,7 +34,7 @@ Arrow keys and WASD both work by default, and you can swipe on the board. Under 
 
 Under **Settings → Color scheme**, choose Forest, Ocean, or Sunset. The browser remembers your color scheme, controls, and language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.
 
-Choose **Obstacle** from **Mode** to play with two fixed blocks. Tiles cannot cross the blocks or spawn on them. Each mode has its own saved game and best score. The leaderboard ranks Classic scores.
+Choose **Obstacle** from **Mode** to play with two fixed blocks. Tiles cannot cross the blocks or spawn on them.
 
 Choose **Puzzle** from **Mode** to pick a preset board and reach its target tile within the move limit. Puzzles use only the tiles on the starting board. **Retry** restores that board, and the browser saves progress for each puzzle separately.
 
@@ -42,7 +44,7 @@ Choose **90 seconds** from **Mode** to score as much as you can before time runs
 
 Your board and score save automatically after each move. Reopen the game in the same browser to resume. Select **Sign in**, then **Create an account** to choose a username and password. Signing in also saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.
 
-The **Leaderboard** ranks players on that server by their saved regular-game best scores. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
+The **Leaderboard** ranks players on that server by their saved 4×4 Classic best scores. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
 
 Open **Stats** to see the highest score, largest tile, and number of moves to the first recorded 2048. Each mode keeps its own records, and each Daily Challenge keeps stats for its date.
 
@@ -110,6 +112,6 @@ The Python server delivers the game at `/`, the guide at `/strategies`, and the 
 | `POST /api/register`, `POST /api/login`, `POST /api/logout` | Manage accounts and sessions. |
 | `GET /api/auth/google/start`, `GET /api/auth/google/callback` | Start Google sign-in and receive the authorization response when configured. |
 | `POST /api/auth/google/complete`, `POST /api/auth/google/cancel` | Finish or cancel a first-time Google signup. |
-| `GET /api/progress`, `POST /api/progress` | Read or update the signed-in player's regular game. Writes check the save revision. |
+| `GET /api/progress`, `POST /api/progress` | Read or update the signed-in player's game for the selected `mode` and `size`. Defaults to 4×4 Classic. Writes check the save revision. |
 | `GET /api/leaderboard?page=1` | Read one page of ranked best scores. |
 | `GET /api/daily?date=YYYY-MM-DD` | Read a daily report and the available dates. Omit `date` for the current UTC day. |

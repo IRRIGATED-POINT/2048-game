@@ -7,17 +7,14 @@
    * Only Monte Carlo uses the random function passed by the caller.
    */
   const engine = globalThis.SumshiftEngine;
-  const size = 4;
-  const cellCount = size * size;
   const directions = ['up', 'down', 'left', 'right'];
-  const corners = [0, size - 1, cellCount - size, cellCount - 1];
   const rolloutCount = 24;
   const rolloutTurns = 7;
 
   // Generate a path that alternates direction across neighboring rows or
   // columns. Mirroring the coordinates moves its start to the chosen corner.
-  function snakePath(corner, vertical) {
-    return Array.from({ length: cellCount }, (_, index) => {
+  function snakePath(corner, vertical, size) {
+    return Array.from({ length: size * size }, (_, index) => {
       const major = Math.floor(index / size);
       const offset = index % size;
       const minor = major % 2 === 0 ? offset : size - 1 - offset;
@@ -29,9 +26,14 @@
     });
   }
 
-  const snakePaths = new Map(corners.map(corner => [
-    corner, [snakePath(corner, false), snakePath(corner, true)],
-  ]));
+  const cornerPaths = new Map(engine.BOARD_SIZES.map(size => {
+    const cellCount = size * size;
+    const corners = [0, size - 1, cellCount - size, cellCount - 1];
+    const snakePaths = new Map(corners.map(corner => [
+      corner, [snakePath(corner, false, size), snakePath(corner, true, size)],
+    ]));
+    return [size, { corners, snakePaths }];
+  }));
 
   function legalMoves(board) {
     const moves = [];
@@ -62,7 +64,7 @@
    * it to a corner if it has none. Fall back to all legal moves if needed.
    * The weighted snake score favors higher tile exponents near the corner.
    */
-  function cornerDirection(board, moves) {
+  function cornerDirection(board, moves, { corners, snakePaths }) {
     const largest = Math.max(0, ...board);
     const anchored = corners.filter(corner => board[corner] === largest);
     const preferred = anchored.length > 0 ? anchored : corners;
@@ -84,7 +86,7 @@
 
   function emptyCells(board) {
     const empty = [];
-    for (let cell = 0; cell < cellCount; cell += 1) {
+    for (let cell = 0; cell < board.length; cell += 1) {
       if (board[cell] === 0) empty.push(cell);
     }
     return empty;
@@ -166,11 +168,12 @@
   // Returns a direction string, or null when no candidate or strategy exists.
   // Greedy search scores only the points gained on the candidate move.
   function chooseMove(board, strategyId, random = Math.random) {
-    if (!Array.isArray(board) || board.length !== cellCount) return null;
+    const size = engine.boardSize(board);
+    if (size === null) return null;
     const moves = legalMoves(board);
 
     switch (strategyId) {
-      case 'corner': return cornerDirection(board, moves);
+      case 'corner': return cornerDirection(board, moves, cornerPaths.get(size));
       case 'greedy': return bestDirection(moves, move => move.points);
       case 'minimax': return bestDirection(moves, move => twoTurnValue(move, true));
       case 'expectimax': return bestDirection(moves, move => twoTurnValue(move, false));
