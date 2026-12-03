@@ -52,6 +52,13 @@ OBSTACLE = -1
 OBSTACLE_INDICES = {5, 10}
 OBSTACLE_INDICES_BY_SIZE = {3: {1, 7}, 4: OBSTACLE_INDICES, 5: {6, 18}}
 PROGRESS_TABLES = {"classic": "account_progress", "obstacle": "account_obstacle_progress"}
+ACHIEVEMENT_FLAGS = ("reached2048", "noUndo10000")
+ACHIEVEMENT_PUZZLE_PREFIX = "puzzle:"
+# Puzzle presets run in the browser. Match the IDs in game-engine.js for account saves.
+PUZZLE_IDS = frozenset((
+    "256-in-8", "128-in-5", "512-in-10", "2048-in-12", "64-in-4",
+    "128-in-6", "256-in-7", "512-in-8", "1024-in-9", "2048-in-10",
+))
 USERNAME_GUIDANCE = "Use 3–24 letters, numbers, underscores, or hyphens. Start with a letter or number."
 # Each URL maps to an explicit asset under ROOT. Requests cannot name database
 # files or arbitrary paths within the checkout.
@@ -75,6 +82,7 @@ STATIC_FILES = {
     "/strategies-engine.js": ("strategies-engine.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/auth.js": ("auth.js", "text/javascript"),
+    "/achievements.js": ("achievements.js", "text/javascript"),
     "/progress.js": ("progress.js", "text/javascript"),
     "/leaderboard.js": ("leaderboard.js", "text/javascript"),
 }
@@ -293,6 +301,20 @@ def progress_key(user_id, mode, size):
     return "account_sized_progress", {"user_id": user_id, "mode": mode, "board_size": size}
 
 
+def achievement_keys(value):
+    """Convert submitted milestones to unique keys before the database write."""
+    puzzles = value.get("puzzles") if isinstance(value, dict) else None
+    if not (
+        isinstance(puzzles, list)
+        and all(isinstance(value.get(flag), bool) for flag in ACHIEVEMENT_FLAGS)
+        and all(isinstance(puzzle, str) and puzzle in PUZZLE_IDS for puzzle in puzzles)
+    ):
+        raise RequestError(HTTPStatus.BAD_REQUEST, "Invalid achievements.")
+    return {flag for flag in ACHIEVEMENT_FLAGS if value[flag]} | {
+        ACHIEVEMENT_PUZZLE_PREFIX + puzzle for puzzle in puzzles
+    }
+
+
 class AccountStore:
     """Store accounts, sessions and a revisioned round per mode and size in SQLite."""
 
@@ -338,6 +360,11 @@ class AccountStore:
                     round_json TEXT NOT NULL,
                     best INTEGER NOT NULL,
                     PRIMARY KEY (user_id, mode, board_size)
+                );
+                CREATE TABLE IF NOT EXISTS account_achievements (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    achievement_key TEXT NOT NULL,
+                    PRIMARY KEY (user_id, achievement_key)
                 );
                 CREATE TABLE IF NOT EXISTS google_identities (
                     subject TEXT PRIMARY KEY NOT NULL,
@@ -417,6 +444,46 @@ class AccountStore:
             if user is None:
                 raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
             return self.progress_record(db, *user, mode, size)
+
+    def achievements_record(self, db, user_id, username):
+        rows = db.execute(
+            "SELECT achievement_key FROM account_achievements WHERE user_id = ? ORDER BY achievement_key",
+            (user_id,),
+        )
+        keys = [key for (key,) in rows]
+        return {
+            "username": username,
+            "achievements": {
+                **{flag: flag in keys for flag in ACHIEVEMENT_FLAGS},
+                "puzzles": [
+                    key.removeprefix(ACHIEVEMENT_PUZZLE_PREFIX)
+                    for key in keys if key.startswith(ACHIEVEMENT_PUZZLE_PREFIX)
+                ],
+            },
+        }
+
+    def read_achievements(self, session):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN")
+            user = self.session_account(db, session)
+            if user is None:
+                raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
+            return self.achievements_record(db, *user)
+
+    def save_achievements(self, session, data):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            user = self.session_account(db, session)
+            if user is None or data.get("username") != user[1]:
+                raise RequestError(HTTPStatus.UNAUTHORIZED, "Sign in to access account progress.")
+            keys = achievement_keys(data.get("achievements"))
+            # Concurrent or repeated requests only add records for this account.
+            db.executemany(
+                "INSERT INTO account_achievements (user_id, achievement_key) VALUES (?, ?) "
+                "ON CONFLICT (user_id, achievement_key) DO NOTHING",
+                ((user[0], key) for key in keys),
+            )
+            return self.achievements_record(db, *user)
 
     def leaderboard(self, page):
         """Rank saved best scores across accounts, with shared ranks for ties."""
@@ -751,6 +818,8 @@ class SumshiftHandler(BaseHTTPRequestHandler):
                 self.send_json(
                     HTTPStatus.OK, self.server.accounts.read_progress(self.session(), *progress_options(query))
                 )
+            elif route == "/api/achievements":
+                self.send_json(HTTPStatus.OK, self.server.accounts.read_achievements(self.session()))
             elif route == "/api/leaderboard":
                 self.send_json(HTTPStatus.OK, self.server.accounts.leaderboard(leaderboard_page(query)))
             elif route == "/api/daily":
@@ -900,6 +969,9 @@ class SumshiftHandler(BaseHTTPRequestHandler):
             options = progress_options(query)
             status, progress = self.server.accounts.save_progress(self.session(), self.read_json(), *options)
             self.send_json(status, progress)
+            return
+        if route == "/api/achievements":
+            self.send_json(HTTPStatus.OK, self.server.accounts.save_achievements(self.session(), self.read_json()))
             return
         if route in {GOOGLE_COMPLETE_PATH, GOOGLE_CANCEL_PATH}:
             self.handle_google_signup(route)

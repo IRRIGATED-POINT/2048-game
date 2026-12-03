@@ -64,6 +64,72 @@
         32, 0, 256, 64,
       ],
     },
+    {
+      id: '64-in-4',
+      target: 64,
+      maxMoves: 4,
+      board: [
+        0, 8, 0, 0,
+        0, 0, 16, 0,
+        2, 0, 8, 0,
+        16, 8, 8, 0,
+      ],
+    },
+    {
+      id: '128-in-6',
+      target: 128,
+      maxMoves: 6,
+      board: [
+        2, 4, 8, 8,
+        0, 0, 32, 32,
+        8, 8, 16, 0,
+        0, 0, 0, 16,
+      ],
+    },
+    {
+      id: '256-in-7',
+      target: 256,
+      maxMoves: 7,
+      board: [
+        0, 8, 0, 8,
+        16, 8, 0, 8,
+        0, 0, 32, 0,
+        2, 16, 128, 32,
+      ],
+    },
+    {
+      id: '512-in-8',
+      target: 512,
+      maxMoves: 8,
+      board: [
+        16, 0, 0, 128,
+        64, 16, 4, 0,
+        128, 32, 16, 16,
+        2, 32, 64, 0,
+      ],
+    },
+    {
+      id: '1024-in-9',
+      target: 1024,
+      maxMoves: 9,
+      board: [
+        64, 8, 32, 32,
+        0, 128, 32, 64,
+        0, 128, 32, 0,
+        2, 128, 256, 128,
+      ],
+    },
+    {
+      id: '2048-in-10',
+      target: 2048,
+      maxMoves: 10,
+      board: [
+        256, 8, 256, 256,
+        128, 256, 128, 64,
+        128, 0, 256, 128,
+        0, 4, 128, 64,
+      ],
+    },
   ].map(puzzle => Object.freeze({ ...puzzle, board: Object.freeze(puzzle.board) })));
 
   // Each line is a row or column. Offset zero is the edge tiles move toward.
@@ -419,6 +485,7 @@
   globalThis.SumshiftEngine = Object.freeze({
     BOARD_SIZES,
     DEFAULT_BOARD_SIZE,
+    GOAL,
     boardSize,
     OBSTACLE,
     OBSTACLE_INDICES,

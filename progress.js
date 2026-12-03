@@ -5,6 +5,7 @@
     // Daily Challenge, Puzzle, and timed rounds stay in the browser and are scoped to the player.
     // Signed-in rounds also keep a local cache so play can continue during an outage.
     const engine = globalThis.SumshiftEngine;
+    const achievements = globalThis.SumshiftAchievements;
     const puzzles = engine.PUZZLES ?? [];
     const guestKey = "sumshift.v1";
     const modeKey = "sumshift.mode.v1";
@@ -64,11 +65,23 @@
         return boardSizeLocked() ? engine.DEFAULT_BOARD_SIZE : selectedSize;
     }
 
+    function browserProfile(username) {
+        return username ? "account." + username.toLowerCase() : "guest";
+    }
+
+    function puzzleSaveKey(puzzle, player) {
+        return `sumshift.puzzle.v1.${puzzle.id}.${player}`;
+    }
+
+    function timedSaveKey(size, player) {
+        return sizeSaveKey(`sumshift.timed.v1.${player}`, size);
+    }
+
     function browserSaveKey(username) {
-        const player = username ? "account." + username.toLowerCase() : "guest";
+        const player = browserProfile(username);
         if (dailyChallenge) return `sumshift.daily.v1.${dailyChallenge.date}.${player}`;
-        if (selectedMode === "puzzle") return `sumshift.puzzle.v1.${selectedPuzzle.id}.${player}`;
-        if (selectedMode === "timed") return sizeSaveKey(`sumshift.timed.v1.${player}`, selectedSize);
+        if (selectedMode === "puzzle") return puzzleSaveKey(selectedPuzzle, player);
+        if (selectedMode === "timed") return timedSaveKey(selectedSize, player);
         return username ? null : regularSaveKey(guestKey, selectedMode, selectedSize);
     }
 
@@ -104,6 +117,36 @@
     function validProgress(progress, mode, size) {
         return progress && engine.isValidState(progress.round, mode, size) &&
             Number.isSafeInteger(progress.best) && progress.best >= progress.round.score;
+    }
+
+    // Recover milestones from rounds this player still has saved, including
+    // solved puzzles that were completed before the badge existed.
+    function* savedAchievementRounds(username) {
+        const player = browserProfile(username);
+        const regularKey = username ? "sumshift.account.v1." + username.toLowerCase() : guestKey;
+        for (const size of engine.BOARD_SIZES) {
+            for (const mode of ["classic", "obstacle"]) {
+                const cached = read(regularSaveKey(regularKey, mode, size));
+                const saved = username ? cached?.progress : cached;
+                if (validProgress(saved, mode, size)) yield [saved, null];
+            }
+            const timed = read(timedSaveKey(size, player));
+            if (engine.isValidState(timed?.round, "classic", size)) yield [timed, null];
+        }
+        for (const puzzle of puzzles) {
+            const saved = read(puzzleSaveKey(puzzle, player));
+            if (engine.isValidPuzzleState(saved?.round, puzzle)) yield [saved, puzzle];
+        }
+    }
+
+    function observeRound(snapshot, announce) {
+        achievements?.observe(snapshot, selectedMode === "puzzle" ? selectedPuzzle : null, announce);
+    }
+
+    function restoreRound(saved) {
+        const snapshot = game.restore(saved);
+        observeRound(snapshot, false);
+        return snapshot;
     }
 
     function statsFromBoard(progress) {
@@ -201,6 +244,7 @@
             return;
         }
         selectedUsername = username;
+        achievements?.setAccount(username, savedAchievementRounds(username));
         return restoreSelected(username);
     }
 
@@ -234,7 +278,7 @@
         const key = browserSaveKey(username);
         if (key !== null) {
             active = null;
-            saveInBrowser(key, game.restore(read(key)));
+            saveInBrowser(key, restoreRound(read(key)));
             game.setLoading(false);
             return;
         }
@@ -284,7 +328,7 @@
             best: Math.max(selected.best, cached?.progress.best ?? 0, saved?.progress?.best ?? 0),
             stats: mergeProgressStats(saved?.progress, cached?.progress),
         };
-        account.progress = game.restore(restored ?? null);
+        account.progress = restoreRound(restored ?? null);
         account.revision = saved?.revision ?? cached?.revision ?? 0;
         account.sent = cached && account.revision === cached.revision ? sent : null;
         account.pending = !saved?.progress || Boolean(useCache && cached.pending) ||
@@ -351,7 +395,7 @@
                 // send them against the returned revision. Records carry over either way.
                 if (saved.conflict && !confirmedEarlier) {
                     const newer = { round: saved.progress.round, best, stats };
-                    account.progress = active === account ? game.restore(newer) : newer;
+                    account.progress = active === account ? restoreRound(newer) : newer;
                     account.pending = pendingRecords;
                     restoredNewer = true;
                 } else {
@@ -385,6 +429,7 @@
     }
 
     function save(progress) {
+        observeRound(progress, true);
         const key = browserSaveKey(selectedUsername);
         if (key !== null) {
             saveInBrowser(key, progress);
@@ -418,7 +463,7 @@
         async flush() {
             // Sign-out waits for the active round and any previous board still saving.
             void flush();
-            await Promise.all(writes.values());
+            await Promise.all([...writes.values(), achievements?.flush()]);
         },
     };
 })();

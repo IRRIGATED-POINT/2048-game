@@ -48,6 +48,8 @@ The **Leaderboard** ranks players on that server by their saved 4×4 Classic bes
 
 Open **Stats** to see the highest score, largest tile, and number of moves to the first recorded 2048. Each mode keeps its own records, and each Daily Challenge keeps stats for its date.
 
+Open **Achievements** to see your badges. **First 2048** unlocks the first time you make a 2048 tile, **No Undo** unlocks when you reach 10,000 points before using Undo in that round, and **Puzzle Master** unlocks after you solve 10 different puzzles. A replay of the same puzzle keeps its completion recorded once. Guest badges are saved in the browser. Signed-in badges follow the account.
+
 ### Google sign-in on the Python server
 
 With Google sign-in configured, **Continue with Google** appears in both the sign-in and signup forms. The first time a player signs in with Google, they choose the public username for their game account. Subsequent sign-ins restore that account, its game, and its best score. Existing username and password accounts continue to use their own credentials.
@@ -113,5 +115,6 @@ The Python server delivers the game at `/`, the guide at `/strategies`, and the 
 | `GET /api/auth/google/start`, `GET /api/auth/google/callback` | Start Google sign-in and receive the authorization response when configured. |
 | `POST /api/auth/google/complete`, `POST /api/auth/google/cancel` | Finish or cancel a first-time Google signup. |
 | `GET /api/progress`, `POST /api/progress` | Read or update the signed-in player's game for the selected `mode` and `size`. Defaults to 4×4 Classic. Writes check the save revision. |
+| `GET /api/achievements`, `POST /api/achievements` | Read or add the signed-in player's badges and puzzle completions. |
 | `GET /api/leaderboard?page=1` | Read one page of ranked best scores. |
 | `GET /api/daily?date=YYYY-MM-DD` | Read a daily report and the available dates. Omit `date` for the current UTC day. |

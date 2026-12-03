@@ -295,7 +295,7 @@ button:focus-visible, #board:focus-visible {
   white-space: nowrap;
 }
 
-.account-button, .stats-button, .leaderboard-button, .settings-button {
+.account-button, .stats-button, .achievements-button, .leaderboard-button, .settings-button {
   min-height: 2.75rem;
   padding: .34rem clamp(.55rem, 1.5vw, .92rem);
   border: 1px solid var(--control-line);
@@ -313,12 +313,13 @@ button:focus-visible, #board:focus-visible {
   text-overflow: ellipsis;
 }
 
-.stats-button, .leaderboard-button, .settings-button {
+.stats-button, .achievements-button, .leaderboard-button, .settings-button {
   flex: 0 0 auto;
   color: var(--foreground);
 }
 
-.account-button:hover, .stats-button:hover, .leaderboard-button:hover, .settings-button:hover:not(:disabled) {
+.account-button:hover, .stats-button:hover, .achievements-button:hover, .leaderboard-button:hover,
+.settings-button:hover:not(:disabled) {
   border-color: var(--control-hover-line);
   background: var(--control-hover);
 }
@@ -546,7 +547,7 @@ h1 span {
   font-variant-numeric: tabular-nums;
 }
 
-.puzzle-meter {
+.puzzle-meter, .achievement-meter {
   display: block;
   width: 100%;
   height: .45rem;
@@ -559,9 +560,9 @@ h1 span {
   background: var(--surface-inset);
 }
 
-.puzzle-meter::-webkit-progress-bar { background: var(--surface-inset); }
-.puzzle-meter::-webkit-progress-value { background: var(--accent); }
-.puzzle-meter::-moz-progress-bar { background: var(--accent); }
+.puzzle-meter::-webkit-progress-bar, .achievement-meter::-webkit-progress-bar { background: var(--surface-inset); }
+.puzzle-meter::-webkit-progress-value, .achievement-meter::-webkit-progress-value { background: var(--accent); }
+.puzzle-meter::-moz-progress-bar, .achievement-meter::-moz-progress-bar { background: var(--accent); }
 
 .puzzle-rules {
   margin-top: .6rem;
@@ -1130,6 +1131,70 @@ dialog::backdrop {
   color: var(--muted);
   font-size: .87rem;
   font-weight: 600;
+}
+
+.achievements-dialog {
+  width: min(calc(100% - 2rem), 32rem);
+}
+
+.achievements-list {
+  display: grid;
+  gap: .65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.achievement {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .8rem;
+  padding: .8rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--secondary-surface);
+}
+
+.achievement-medal {
+  display: grid;
+  place-items: center;
+  width: clamp(2.75rem, 11vw, 3.25rem);
+  aspect-ratio: 1;
+  border: 1px solid var(--control-line);
+  border-radius: .65rem;
+  background: var(--surface-inset);
+  color: var(--muted);
+  font-size: clamp(.83rem, 3vw, 1rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.achievement h3 {
+  margin: 0 0 .18rem;
+  font-size: 1rem;
+}
+
+.achievement p {
+  margin: 0;
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.4;
+}
+
+.achievement .achievement-state {
+  margin-top: .45rem;
+  font-weight: 700;
+}
+
+.achievement[data-unlocked="true"] .achievement-medal {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--primary-ink);
+}
+
+.achievement[data-unlocked="true"] .achievement-state {
+  color: var(--accent);
 }
 
 .leaderboard-dialog {
