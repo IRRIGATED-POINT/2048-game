@@ -487,12 +487,44 @@ h1 span {
   outline-offset: 4px;
 }
 
-.strategy-assist, .puzzle-panel {
+.strategy-assist, .puzzle-panel, .timed-panel {
   margin-top: .9rem;
   padding: .7rem .75rem .75rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
+}
+
+.timed-clock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .25rem .75rem;
+  color: var(--muted);
+  font-size: .94rem;
+  font-weight: 700;
+}
+
+.timed-countdown {
+  min-inline-size: 4ch;
+  color: var(--foreground);
+  font-size: 1.55rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: end;
+}
+
+.timed-countdown[data-urgent="true"] {
+  color: var(--accent);
+}
+
+.timed-instruction {
+  margin-top: .4rem;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.4;
 }
 
 .puzzle-panel label {
@@ -945,6 +977,36 @@ kbd {
   margin-top: .7rem;
   color: var(--muted);
   line-height: 1.5;
+}
+
+.timed-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45rem;
+  margin: .85rem 0 0;
+}
+
+.timed-results div {
+  padding: .45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.timed-results dt {
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.25;
+}
+
+.timed-results dd {
+  margin: .15rem 0 0;
+  color: var(--foreground);
+  font-size: 1.4rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 
 .end-actions {

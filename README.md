@@ -36,6 +36,8 @@ Choose **Obstacle** from **Mode** to play with two fixed blocks. Tiles cannot cr
 
 Choose **Puzzle** from **Mode** to pick a preset board and reach its target tile within the move limit. Puzzles use only the tiles on the starting board. **Retry** restores that board, and the browser saves progress for each puzzle separately.
 
+Choose **90 seconds** from **Mode** to score as much as you can before time runs out. The clock starts on your first valid move and continues when you close or switch tabs. At the end of a run, Sumshift shows your final score and the timed personal best saved in your browser.
+
 ## Accounts and scores
 
 Your board and score save automatically after each move. Reopen the game in the same browser to resume. Select **Sign in**, then **Create an account** to choose a username and password. Signing in also saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.

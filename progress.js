@@ -2,7 +2,7 @@
     "use strict";
 
     // Classic and Obstacle each use their own round, best score, and revision.
-    // Daily Challenge and Puzzle rounds stay in the browser, scoped by date or puzzle and player.
+    // Daily Challenge, Puzzle, and timed rounds stay in the browser and are scoped to the player.
     // Signed-in rounds also keep a local cache so play can continue during an outage.
     const engine = globalThis.SumshiftEngine;
     const puzzles = engine.PUZZLES ?? [];
@@ -19,7 +19,7 @@
     const savedPuzzleId = read(puzzlePreferenceKey);
     let selectedPuzzle = puzzles.find(puzzle => puzzle.id === savedPuzzleId) ?? puzzles[0] ?? null;
     const savedMode = dailyChallenge ? "classic" : read(modeKey);
-    let selectedMode = savedMode === "obstacle" || (savedMode === "puzzle" && selectedPuzzle) ? savedMode : "classic";
+    let selectedMode = canSelectMode(savedMode) ? savedMode : "classic";
     let active = null;
     let statusMessage = "";
 
@@ -45,12 +45,15 @@
         return mode === "obstacle" ? key + ".obstacle" : key;
     }
 
+    function canSelectMode(mode) {
+        return ["classic", "obstacle", "timed"].includes(mode) || (mode === "puzzle" && selectedPuzzle !== null);
+    }
+
     function browserSaveKey(username) {
-        if (dailyChallenge || selectedMode === "puzzle") {
-            const player = username ? "account." + username.toLowerCase() : "guest";
-            return dailyChallenge ? `sumshift.daily.v1.${dailyChallenge.date}.${player}`
-                : `sumshift.puzzle.v1.${selectedPuzzle.id}.${player}`;
-        }
+        const player = username ? "account." + username.toLowerCase() : "guest";
+        if (dailyChallenge) return `sumshift.daily.v1.${dailyChallenge.date}.${player}`;
+        if (selectedMode === "puzzle") return `sumshift.puzzle.v1.${selectedPuzzle.id}.${player}`;
+        if (selectedMode === "timed") return `sumshift.timed.v1.${player}`;
         return username ? null : modeSaveKey(guestKey, selectedMode);
     }
 
@@ -70,6 +73,14 @@
     }
 
     function saveInBrowser(key, progress) {
+        if (selectedMode === "timed") {
+            const savedBest = read(key)?.best;
+            if (Number.isSafeInteger(savedBest) && savedBest > progress.best) {
+                // Another tab may have finished a better round since this one loaded.
+                progress = { ...progress, best: savedBest };
+                game.raiseBest(savedBest);
+            }
+        }
         showStatus(write(key, progress) ? "Saved in this browser." : "This browser could not save your game.");
     }
 
@@ -177,8 +188,7 @@
     }
 
     function setMode(mode) {
-        if (dailyChallenge || mode === selectedMode || !["classic", "obstacle", "puzzle"].includes(mode) ||
-            (mode === "puzzle" && !selectedPuzzle)) return;
+        if (dailyChallenge || mode === selectedMode || !canSelectMode(mode)) return;
         selectedMode = mode;
         write(modeKey, mode);
         if (selectedUsername !== undefined) return restoreSelected(selectedUsername);

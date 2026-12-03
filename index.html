@@ -77,8 +77,17 @@
           <option value="classic" data-i18n="game.modeClassic">Classic</option>
           <option value="obstacle" data-i18n="game.modeObstacle">Obstacle</option>
           <option value="puzzle" data-i18n="game.modePuzzle">Puzzle</option>
+          <option value="timed" data-i18n="game.modeTimed">90 seconds</option>
         </select>
         <p id="obstacle-note" data-i18n="game.obstacleNote" hidden>Two fixed obstacles block slides. New tiles never spawn on those cells.</p>
+      </div>
+      <div class="timed-panel" id="timed-panel" hidden>
+        <div class="timed-clock">
+          <p id="timed-countdown-label" data-i18n="timed.timeRemaining">Time remaining</p>
+          <p class="timed-countdown" id="timed-countdown" role="timer" aria-live="off"
+             aria-labelledby="timed-countdown-label">1:30</p>
+        </div>
+        <p class="timed-instruction" id="timed-instruction" data-i18n="timed.instruction">The clock starts on your first move.</p>
       </div>
       <div class="puzzle-panel" id="puzzle-panel" hidden>
         <label for="puzzle-select" data-i18n="puzzle.choose">Challenge</label>
@@ -135,6 +144,16 @@
           <div class="end-content">
             <h2 id="end-title"></h2>
             <p id="end-message"></p>
+            <dl class="timed-results" id="timed-results" hidden>
+              <div>
+                <dt data-i18n="timed.finalScore">Final score</dt>
+                <dd id="timed-final-score">0</dd>
+              </div>
+              <div>
+                <dt data-i18n="timed.personalBest">Personal best</dt>
+                <dd id="timed-best-score">0</dd>
+              </div>
+            </dl>
             <div class="end-actions">
               <button class="button button-primary" id="continue-game" type="button" data-i18n="game.continue">Keep playing</button>
               <button class="button button-secondary" id="play-again" type="button">New game</button>

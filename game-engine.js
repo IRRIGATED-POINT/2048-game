@@ -10,6 +10,7 @@
   const SIZE = 4;
   const CELL_COUNT = SIZE * SIZE;
   const GOAL = 2048;
+  const TIMED_DURATION_MS = 90_000;
   const ASSIST_LIMIT = 3;
   const OBSTACLE = -1;
   const OBSTACLE_INDICES = Object.freeze([5, 10]);
@@ -281,6 +282,28 @@
     return Number.isSafeInteger(value) && value >= 0;
   }
 
+  function isValidTimer(timer) {
+    if (!timer || typeof timer !== 'object') return false;
+    const { startedAt, endedAt } = timer;
+    if (startedAt === null) return endedAt === null;
+    if (!isCount(startedAt) || startedAt > Number.MAX_SAFE_INTEGER - TIMED_DURATION_MS) return false;
+    return endedAt === null || (
+      isCount(endedAt) && endedAt >= startedAt && endedAt <= startedAt + TIMED_DURATION_MS
+    );
+  }
+
+  function remainingTimedMs(timer, now = Date.now()) {
+    if (timer.startedAt === null) return TIMED_DURATION_MS;
+    const elapsed = Math.max(0, (timer.endedAt ?? now) - timer.startedAt);
+    return Math.max(0, TIMED_DURATION_MS - elapsed);
+  }
+
+  function finishTimer(timer, now = Date.now()) {
+    if (timer.startedAt === null || timer.endedAt !== null) return timer;
+    const endedAt = Math.max(timer.startedAt, Math.min(now, timer.startedAt + TIMED_DURATION_MS));
+    return { startedAt: timer.startedAt, endedAt };
+  }
+
   function largestTileOn(board) {
     return Array.isArray(board) ? board.reduce((largest, value) => isTile(value) ? Math.max(largest, value) : largest, 0) : 0;
   }
@@ -378,6 +401,7 @@
   globalThis.SumshiftEngine = Object.freeze({
     OBSTACLE,
     OBSTACLE_INDICES,
+    TIMED_DURATION_MS,
     PUZZLES,
     createGame,
     createPuzzle,
@@ -390,6 +414,9 @@
     getStatus,
     isValidState,
     isValidPuzzleState,
+    isValidTimer,
+    remainingTimedMs,
+    finishTimer,
     isValidStats,
     statsForRound,
     mergeStats,

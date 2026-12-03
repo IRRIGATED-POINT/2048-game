@@ -36,6 +36,7 @@
     const swipeThreshold = 24;
     const slideDuration = 130;
     const settleDuration = 60;
+    const readyTimer = Object.freeze({ startedAt: null, endedAt: null });
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     const board = document.getElementById("board");
@@ -59,6 +60,12 @@
     const puzzleSelect = document.getElementById("puzzle-select");
     const puzzleMoves = document.getElementById("puzzle-moves");
     const puzzleMeter = document.getElementById("puzzle-meter");
+    const timedPanel = document.getElementById("timed-panel");
+    const timedCountdown = document.getElementById("timed-countdown");
+    const timedInstruction = document.getElementById("timed-instruction");
+    const timedResults = document.getElementById("timed-results");
+    const timedFinalScore = document.getElementById("timed-final-score");
+    const timedBestScore = document.getElementById("timed-best-score");
     const assistPanel = document.getElementById("strategy-assist");
     const assistStrategy = document.getElementById("assist-strategy");
     const assistMove = document.getElementById("assist-move");
@@ -190,19 +197,32 @@
         renderKeyboardControls();
     }
 
-    // Treat browser and server saves as inputs. An invalid round starts fresh,
-    // and a restored best score must include the score of the active round.
+    // A timed best comes from completed rounds. Resolve an elapsed clock on
+    // restore so loading another page never gives an unfinished round more time.
     function normalizeProgress(saved) {
         const puzzle = progress.puzzle;
+        const timed = roundMode() === "timed";
         const validRound = engine.isValidState(saved?.round);
         const matchingMode = puzzle
             ? !saved?.round || engine.isValidPuzzleState(saved.round, puzzle)
             : !validRound || saved.round.board.includes(engine.OBSTACLE) === (roundMode() === "obstacle");
-        const round = validRound && matchingMode ? saved.round : createRound();
+        const validTimer = timed && engine.isValidTimer(saved?.timer) && (saved.timer.startedAt !== null ||
+            (validRound && saved.round.moves === 0 && saved.round.score === 0 && engine.getStatus(saved.round) === "playing"));
+        const validSave = validRound && matchingMode && (!timed || validTimer);
+        let round = validSave ? saved.round : createRound();
+        let timer = timed ? (validSave ? saved.timer : readyTimer) : null;
+        if (timer !== null) {
+            round = continueTimedRound(round);
+            const now = Date.now();
+            if (engine.remainingTimedMs(timer, now) === 0 || engine.getStatus(round) === "lost") {
+                timer = engine.finishTimer(timer, now);
+            }
+        }
         const savedBest = matchingMode && Number.isSafeInteger(saved?.best) && saved.best >= 0 ? saved.best : 0;
         const savedStats = matchingMode ? saved?.stats : null;
         const stats = engine.isValidStats(savedStats) ? engine.updateStats(savedStats, round) : engine.statsForRound(round);
-        return { round, best: Math.max(savedBest, round.score), stats };
+        const best = timer !== null && timer.endedAt === null ? savedBest : Math.max(savedBest, round.score);
+        return { round, best, stats, ...(timed ? { timer } : {}) };
     }
 
     function roundMode() {
@@ -210,12 +230,34 @@
     }
 
     function roundStatus() {
+        if (timer !== null && timer.endedAt !== null) return "lost";
         return engine.getStatus(state, progress.puzzle);
     }
 
     function createRound() {
         if (progress.puzzle) return engine.createPuzzle(progress.puzzle);
         return engine.createGame(dailyChallenge ? daily.initialRandom(dailyChallenge.seed) : Math.random, roundMode());
+    }
+
+    function continueTimedRound(round) {
+        const continued = engine.continueGame(round);
+        return continued === round ? round : { ...continued, lastSpawn: round.lastSpawn };
+    }
+
+    function renderTimedClock(remaining = engine.remainingTimedMs(timer)) {
+        const seconds = Math.ceil(remaining / 1000);
+        timedCountdown.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+        timedCountdown.dataset.urgent = String(timer.endedAt === null && seconds <= 10);
+    }
+
+    function renderTimedControls() {
+        timedPanel.hidden = timer === null;
+        timedResults.hidden = timer === null || timer.endedAt === null;
+        if (timer === null) return;
+        renderTimedClock();
+        timedInstruction.hidden = timer.startedAt !== null;
+        timedFinalScore.textContent = formatNumber(state.score);
+        timedBestScore.textContent = formatNumber(best);
     }
 
     function puzzleDetails(puzzle) {
@@ -246,6 +288,12 @@
         gameTarget.textContent = String(puzzle?.target ?? 2048);
 
         const restart = dailyChallenge ? t("daily.retry", {}, "Restart challenge") : t("game.new", {}, "New game");
+        if (timer !== null) {
+            newGame.textContent = t("timed.restart", {}, "Restart timed game");
+            playAgain.textContent = t("timed.playAgain", {}, "Play again");
+            helpGoal.textContent = t("timed.helpGoal", {}, "Score as much as you can in 90 seconds. The clock starts on your first move.");
+            return;
+        }
         if (!puzzle) {
             newGame.textContent = playAgain.textContent = restart;
             helpGoal.textContent = t("help.goal", {}, "Reach 2048 before you run out of moves. You can undo one move each round.");
@@ -264,7 +312,7 @@
             "Create a {target} tile in {limit} moves. Only slides that change the board count. You can undo one move per attempt.");
     }
 
-    let { round: state, best, stats } = normalizeProgress(progress.loadGuest());
+    let { round: state, best, stats, timer = null } = normalizeProgress(progress.loadGuest());
 
     // These are fixed cells in row-major order. A temporary animation layer moves
     // copies of the tiles while these cells continue to represent their positions.
@@ -289,6 +337,41 @@
     let recommendation = null;
     let displayedScore = state.score;
     let lastAnnouncement = null;
+    let timedTick = null;
+
+    function saveSnapshot() {
+        return { round: state, best, stats, ...(timer !== null ? { timer } : {}) };
+    }
+
+    function stopTimedTick() {
+        clearTimeout(timedTick);
+        timedTick = null;
+    }
+
+    function finishTimedIfExpired(now = Date.now()) {
+        if (timer === null || timer.endedAt !== null || loadingProgress || engine.remainingTimedMs(timer, now) > 0) {
+            return false;
+        }
+        timer = engine.finishTimer(timer, now);
+        stopTimedTick();
+        stopInput();
+        best = Math.max(best, state.score);
+        progress.save(saveSnapshot());
+        render({ focusEnd: !document.hidden && !isDialogOpen() });
+        return true;
+    }
+
+    // Always calculate from the saved start time. Throttled callbacks, a hidden
+    // tab, or a restored page can skip updates without extending the round.
+    function refreshTimedClock() {
+        stopTimedTick();
+        if (loadingProgress || timer === null || timer.startedAt === null || timer.endedAt !== null) return;
+        const now = Date.now();
+        if (finishTimedIfExpired(now)) return;
+        const remaining = engine.remainingTimedMs(timer, now);
+        renderTimedClock(remaining);
+        timedTick = setTimeout(refreshTimedClock, (remaining - 1) % 1000 + 1);
+    }
 
     // Switching saves invalidates gestures, queued moves, and previews calculated
     // for the outgoing board.
@@ -302,27 +385,32 @@
     }
 
     function restore(saved) {
+        stopTimedTick();
         stopInput();
-        ({ round: state, best, stats } = normalizeProgress(saved));
+        ({ round: state, best, stats, timer = null } = normalizeProgress(saved));
         lastAnnouncement = null;
         announcement.textContent = "";
         render();
-        return { round: state, best, stats };
+        refreshTimedClock();
+        return saveSnapshot();
     }
 
     function setLoading(loading) {
         loadingProgress = loading;
         if (loadingProgress) {
+            stopTimedTick();
             stopInput();
         }
         board.setAttribute("aria-busy", String(loadingProgress));
         render();
+        if (!loadingProgress) refreshTimedClock();
     }
 
     function raiseBest(value, syncedStats) {
         if (Number.isSafeInteger(value) && value > best) {
             best = value;
             bestScore.textContent = formatNumber(best);
+            if (timer !== null) timedBestScore.textContent = formatNumber(best);
         }
         if (syncedStats) {
             stats = engine.mergeStats(syncedStats, stats);
@@ -382,6 +470,7 @@
         statsContext.textContent = dailyChallenge
             ? t("stats.daily", { date: dailyChallenge.date }, "Daily Challenge · {date}")
             : puzzle ? t("stats.puzzle", { challenge: puzzleName(puzzle) }, "Puzzle · {challenge}")
+            : timer !== null ? t("game.modeTimed", {}, "90 seconds")
             : roundMode() === "obstacle" ? t("game.modeObstacle", {}, "Obstacle") : t("game.modeClassic", {}, "Classic");
         statsBest.textContent = formatNumber(best);
         statsLargest.textContent = formatNumber(stats.largestTile);
@@ -394,6 +483,12 @@
     }
 
     function renderEndLabels(status, canUndo) {
+        if (timer !== null) {
+            endTitle.textContent = engine.remainingTimedMs(timer) === 0
+                ? t("timed.timeUp", {}, "Time’s up") : t("No moves left");
+            endMessage.textContent = t("timed.finishedMessage", {}, "Your timed round is complete.");
+            return;
+        }
         const puzzle = progress.puzzle;
         if (puzzle) {
             if (status === "won") {
@@ -416,6 +511,10 @@
                 : "Start another round to try again.");
     }
 
+    function canUndoRound() {
+        return !state.rewindUsed && state.previous !== null && (timer === null || timer.endedAt === null);
+    }
+
     function render({ animateSpawn = false, mergedIndices = [], focusEnd = false } = {}) {
         state.board.forEach((value, index) => {
             const tile = tiles[index];
@@ -427,12 +526,13 @@
         displayedScore = state.score;
         renderScores();
         renderStats();
-        const canUndo = !state.rewindUsed && state.previous !== null;
+        const canUndo = canUndoRound();
         undo.disabled = loadingProgress || !canUndo;
         newGame.disabled = playAgain.disabled = continueButton.disabled = loadingProgress;
 
         const status = roundStatus();
         renderModeControls(status);
+        renderTimedControls();
         renderStrategyControls(status);
         const canContinue = status === "won" && !progress.puzzle;
         endState.hidden = status === "playing";
@@ -451,9 +551,9 @@
     function setState(next) {
         hidePreview();
         state = next;
-        best = Math.max(best, state.score);
+        if (timer === null || timer.endedAt !== null) best = Math.max(best, state.score);
         stats = engine.updateStats(stats, state);
-        progress.save({ round: state, best, stats });
+        progress.save(saveSnapshot());
     }
 
     function update(next, options) {
@@ -528,6 +628,7 @@
     }
 
     function saveBeforeLeaving() {
+        finishTimedIfExpired();
         const direction = bufferedDirection;
         finishWithoutMotion();
         if (direction) move(direction, { animate: false });
@@ -606,7 +707,9 @@
     // wait for the board to settle so their recommendation uses the next state.
     function move(direction, { assisted = false, animate = true } = {}) {
         const puzzle = progress.puzzle;
-        if (loadingProgress || isDialogOpen() || (puzzle && assisted) || roundStatus() !== "playing") {
+        const now = Date.now();
+        if (finishTimedIfExpired(now) || loadingProgress || isDialogOpen() || (puzzle && assisted) ||
+            roundStatus() !== "playing") {
             return false;
         }
         if (activeMotion) {
@@ -623,12 +726,27 @@
         if (effects.state === state) {
             return false;
         }
-        setState(effects.state);
+        let next = effects.state;
+        const firstTimedMove = timer?.startedAt === null;
+        if (timer !== null) {
+            if (firstTimedMove) timer = { startedAt: now, endedAt: null };
+            // Keep the clock and input running through the 2048 milestone.
+            next = continueTimedRound(next);
+            if (engine.getStatus(next) === "lost") {
+                timer = engine.finishTimer(timer, now);
+                stopTimedTick();
+            }
+        }
+        setState(next);
         const showAnimation = animate && !motionPreference.matches && !document.hidden;
         if (showAnimation && typeof board.animate === "function") {
             startSlide(effects);
         } else {
             showMove(effects.mergedIndices, showAnimation);
+        }
+        if (firstTimedMove) {
+            timedInstruction.hidden = true;
+            refreshTimedClock();
         }
         return true;
     }
@@ -637,6 +755,9 @@
         if (loadingProgress) {
             return;
         }
+        finishTimedIfExpired();
+        stopTimedTick();
+        if (timer !== null) timer = readyTimer;
         update(createRound());
         announce("New game started. Score {score}.");
         focusBoard();
@@ -646,7 +767,9 @@
     playAgain.addEventListener("click", startNewGame);
     gameMode.addEventListener("change", () => {
         if (!dailyChallenge && !loadingProgress) {
-            void progress.setMode(gameMode.value);
+            const mode = gameMode.value;
+            finishTimedIfExpired();
+            void progress.setMode(mode);
             focusBoard();
         }
     });
@@ -709,7 +832,7 @@
     }
 
     assistPreviewButton.addEventListener("click", () => {
-        if (assistPreviewButton.disabled || isDialogOpen()) {
+        if (finishTimedIfExpired() || assistPreviewButton.disabled || isDialogOpen()) {
             return;
         }
         if (assistPreview.hidden) {
@@ -720,13 +843,13 @@
     });
 
     assistStrategy.addEventListener("change", () => {
-        if (!assistPreview.hidden) {
+        if (!finishTimedIfExpired() && !assistPreview.hidden) {
             showPreview();
         }
     });
 
     assistMove.addEventListener("click", () => {
-        if (assistMove.disabled || isDialogOpen()) {
+        if (finishTimedIfExpired() || assistMove.disabled || isDialogOpen()) {
             return;
         }
         const direction = recommendedMove();
@@ -736,7 +859,7 @@
     });
 
     undo.addEventListener("click", () => {
-        if (loadingProgress) {
+        if (finishTimedIfExpired() || loadingProgress || !canUndoRound()) {
             return;
         }
         const next = engine.rewind(state);
@@ -748,7 +871,7 @@
     });
 
     continueButton.addEventListener("click", () => {
-        if (loadingProgress || progress.puzzle) {
+        if (loadingProgress || progress.puzzle || timer !== null) {
             return;
         }
         const next = engine.continueGame(state);
@@ -857,7 +980,7 @@
     // Capture one pointer from the board so the swipe still resolves if it ends
     // outside the board. A threshold filters taps and the dominant axis wins.
     board.addEventListener("pointerdown", (event) => {
-        if (loadingProgress || !event.isPrimary || event.button !== 0 || roundStatus() !== "playing") {
+        if (finishTimedIfExpired() || loadingProgress || !event.isPrimary || event.button !== 0 || roundStatus() !== "playing") {
             return;
         }
         gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -899,9 +1022,10 @@
         renderPuzzleChoices();
         const status = roundStatus();
         renderModeControls(status);
+        renderTimedControls();
         renderStrategyControls(status);
         if (!endState.hidden) {
-            renderEndLabels(status, !state.rewindUsed && state.previous !== null);
+            renderEndLabels(status, canUndoRound());
         }
         if (assistPreview.hidden) {
             assistPreviewButton.textContent = t("Preview");
@@ -913,9 +1037,12 @@
     });
     window.addEventListener("resize", finishWithoutMotion);
     window.addEventListener("pagehide", saveBeforeLeaving);
+    window.addEventListener("pageshow", refreshTimedClock);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
             saveBeforeLeaving();
+        } else {
+            refreshTimedClock();
         }
     });
     motionPreference.addEventListener?.("change", () => {
