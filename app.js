@@ -7,6 +7,7 @@
     const engine = globalThis.SumshiftEngine;
     const strategies = globalThis.SumshiftStrategies;
     const progress = globalThis.SumshiftProgress;
+    const sounds = globalThis.SumshiftSounds;
     const daily = globalThis.SumshiftDaily;
     const dailyChallenge = progress.dailyChallenge;
     const scoreFormat = new Intl.NumberFormat();
@@ -363,7 +364,7 @@
         timedTick = null;
     }
 
-    function finishTimedIfExpired(now = Date.now()) {
+    function finishTimedIfExpired(now = Date.now(), { audible = true } = {}) {
         if (timer === null || timer.endedAt !== null || loadingProgress || engine.remainingTimedMs(timer, now) > 0) {
             return false;
         }
@@ -373,6 +374,7 @@
         best = Math.max(best, state.score);
         progress.save(saveSnapshot());
         render({ focusEnd: !document.hidden && !isDialogOpen() });
+        if (audible && !document.hidden) sounds?.play(["gameOver"]);
         return true;
     }
 
@@ -613,12 +615,13 @@
         return document.querySelector("dialog[open]") !== null;
     }
 
-    function showMove(mergedIndices, animate) {
+    function showMove(mergedIndices, animate, cues = []) {
         render({
             animateSpawn: animate,
             mergedIndices: animate ? mergedIndices : [],
             focusEnd: !document.hidden && !isDialogOpen(),
         });
+        if (cues.length && !document.hidden) sounds?.play(cues);
         if (roundStatus() === "playing") {
             announce("Move {moves}. Score {score}. Merge streak {streak}.");
         }
@@ -644,21 +647,21 @@
         }
     }
 
-    function finishWithoutMotion() {
+    function finishWithoutMotion({ audible = true } = {}) {
         if (activeMotion) {
-            const sliding = activeMotion.layer !== null;
+            const { layer, cues } = activeMotion;
             cancelMotion();
-            if (sliding) {
-                showMove([], false);
+            if (layer !== null) {
+                showMove([], false, audible ? cues : []);
             }
         }
     }
 
     function saveBeforeLeaving() {
-        finishTimedIfExpired();
+        finishTimedIfExpired(Date.now(), { audible: false });
         const direction = bufferedDirection;
-        finishWithoutMotion();
-        if (direction) move(direction, { animate: false });
+        finishWithoutMotion({ audible: false });
+        if (direction) move(direction, { animate: false, audible: false });
         void progress.flush();
     }
 
@@ -669,7 +672,7 @@
             return;
         }
         removeSlide(motion);
-        showMove(motion.mergedIndices, !motionPreference.matches && !document.hidden);
+        showMove(motion.mergedIndices, !motionPreference.matches && !document.hidden, motion.cues);
         motion.settleTimer = setTimeout(() => {
             if (activeMotion !== motion) {
                 return;
@@ -686,7 +689,7 @@
 
     // Draw one piece for each incoming tile, so both pieces of a merge travel to
     // the same cell before the final merged tile and any new spawn are shown.
-    function startSlide({ movements, mergedIndices }) {
+    function startSlide({ movements, mergedIndices }, cues) {
         // Grid offsets stay fixed while a previous tile is still scaling into place.
         const cells = tiles.map(tile => ({
             left: tile.offsetLeft,
@@ -724,7 +727,7 @@
                 { duration: slideDuration, easing: "cubic-bezier(.2, .75, .3, 1)", fill: "forwards" }
             )
         );
-        const motion = { layer, animations, mergedIndices, settleTimer: null };
+        const motion = { layer, animations, mergedIndices, cues, settleTimer: null };
         activeMotion = motion;
         renderStrategyControls();
         Promise.allSettled(animations.map(animation => animation.finished)).then(() => settleSlide(motion));
@@ -732,10 +735,10 @@
 
     // Manual input can replace the one buffered direction during a slide. Assists
     // wait for the board to settle so their recommendation uses the next state.
-    function move(direction, { assisted = false, animate = true } = {}) {
+    function move(direction, { assisted = false, animate = true, audible = true } = {}) {
         const puzzle = progress.puzzle;
         const now = Date.now();
-        if (finishTimedIfExpired(now) || loadingProgress || isDialogOpen() || (puzzle && assisted) ||
+        if (finishTimedIfExpired(now, { audible }) || loadingProgress || isDialogOpen() || (puzzle && assisted) ||
             roundStatus() !== "playing") {
             return false;
         }
@@ -764,12 +767,26 @@
                 stopTimedTick();
             }
         }
+        const playFeedback = audible && !document.hidden && sounds;
+        const cues = [];
+        if (playFeedback) {
+            // Start the audio context on the input gesture. The cue itself plays
+            // when the slide settles, even for the round's first merge.
+            sounds.unlock();
+            if (effects.mergedIndices.length) {
+                cues.push("merge");
+                if (next.board.some(tile => tile >= engine.GOAL) && !state.board.some(tile => tile >= engine.GOAL)) {
+                    cues.push("goal");
+                }
+            }
+        }
         setState(next);
+        if (playFeedback && roundStatus() === "lost") cues.push("gameOver");
         const showAnimation = animate && !motionPreference.matches && !document.hidden;
         if (showAnimation && typeof board.animate === "function") {
-            startSlide(effects);
+            startSlide(effects, cues);
         } else {
-            showMove(effects.mergedIndices, showAnimation);
+            showMove(effects.mergedIndices, showAnimation, cues);
         }
         if (firstTimedMove) {
             timedInstruction.hidden = true;
@@ -915,6 +932,9 @@
             if (roundStatus() === "playing") {
                 announce("Game resumed. Score {score}.");
                 focusBoard();
+            } else if (roundStatus() === "lost" && !document.hidden) {
+                sounds?.unlock();
+                sounds?.play(["gameOver"]);
             }
         }
     });
@@ -1071,7 +1091,7 @@
         renderAnnouncement();
         renderKeyboardControls();
     });
-    window.addEventListener("resize", finishWithoutMotion);
+    window.addEventListener("resize", () => finishWithoutMotion());
     window.addEventListener("pagehide", saveBeforeLeaving);
     window.addEventListener("pageshow", refreshTimedClock);
     document.addEventListener("visibilitychange", () => {

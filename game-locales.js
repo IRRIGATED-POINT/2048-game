@@ -143,6 +143,7 @@ globalThis.SumshiftGameMessages = {
     "settings.themeForest": ["森林", "Bosque", "Forêt", "森林"],
     "settings.themeOcean": ["海洋", "Océano", "Océan", "海"],
     "settings.themeSunset": ["日落", "Atardecer", "Coucher de soleil", "夕焼け"],
+    "settings.sound": ["音效", "Sonido", "Son", "サウンド"],
     "settings.controls": ["移动按键", "Teclas de movimiento", "Touches de déplacement", "移動キー"],
     "settings.controlBoth": ["方向键和 WASD", "Flechas y WASD", "Touches fléchées et WASD", "矢印キーと WASD"],
     "settings.controlArrows": ["方向键", "Flechas", "Touches fléchées", "矢印キー"],

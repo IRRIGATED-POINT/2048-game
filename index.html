@@ -19,6 +19,7 @@
   <script defer src="daily-random.js"></script>
   <script defer src="achievements.js"></script>
   <script defer src="progress.js"></script>
+  <script defer src="sounds.js"></script>
   <script defer src="app.js"></script>
   <script defer src="auth.js"></script>
   <script defer src="leaderboard.js"></script>
@@ -231,6 +232,13 @@
           <option value="ocean" data-i18n="settings.themeOcean">Ocean</option>
           <option value="sunset" data-i18n="settings.themeSunset">Sunset</option>
         </select>
+      </div>
+      <div class="settings-field">
+        <label class="settings-toggle" for="sound-toggle">
+          <span data-i18n="settings.sound">Sound</span>
+          <input type="checkbox" role="switch" id="sound-toggle" checked>
+          <span class="settings-toggle-track" aria-hidden="true"></span>
+        </label>
       </div>
       <div class="settings-field">
         <label for="controls-preset" data-i18n="settings.controls">Movement keys</label>

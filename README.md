@@ -36,6 +36,8 @@ Arrow keys and WASD both work by default, and you can swipe on the board. Under 
 
 Under **Settings → Color scheme**, choose Forest, Ocean, or Sunset. The browser remembers your color scheme, controls, and language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.
 
+The game plays short sounds for merges, reaching 2048, and game over. Use **Settings → Sound** to turn them off or back on. The browser remembers your choice.
+
 Choose **Obstacle** from **Mode** to play with two fixed blocks. Tiles cannot cross the blocks or spawn on them.
 
 Choose **Puzzle** from **Mode** to pick a preset board and reach its target tile within the move limit. Puzzles use only the tiles on the starting board. **Retry** restores that board, and the browser saves progress for each puzzle separately.
