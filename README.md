@@ -30,6 +30,8 @@ New Classic, Obstacle, and 90-second boards start with two tiles. A move slides 
 
 When you reach 2048, choose **Keep playing** to go for a higher score. The round ends when the board has no legal moves. You can undo one move per round. Undo restores the earlier board and score, while your best score and spent strategy moves stay recorded.
 
+**Merge streak** counts consecutive moves that merge at least one pair of tiles. A valid slide with no merge resets it. A blocked move leaves it alone. Undo restores the previous streak, and the best streak already earned in that round stays recorded. The results screen shows that round's best streak.
+
 Arrow keys and WASD both work by default, and you can swipe on the board. Under **Settings → Movement keys**, you can choose either preset, keep both, or choose **Custom**. To assign a key, select the current key beside a direction and press the replacement. Use a different key for each direction. Slide and merge animations respect your reduced-motion preference.
 
 Under **Settings → Color scheme**, choose Forest, Ocean, or Sunset. The browser remembers your color scheme, controls, and language. English, Simplified Chinese, Spanish, French, and Japanese are available across the game, strategy guide, and Daily Challenge.
@@ -44,9 +46,9 @@ Choose **90 seconds** from **Mode** to score as much as you can before time runs
 
 Your board and score save automatically after each move. Reopen the game in the same browser to resume. Select **Sign in**, then **Create an account** to choose a username and password. Signing in also saves your regular board, score, best score, undo, and remaining strategy moves to the server, so you can resume from a different browser that connects to the same server.
 
-The **Leaderboard** ranks players on that server by their saved 4×4 Classic best scores. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
+The **Leaderboard** ranks players on that server by their saved 4×4 Classic best scores and shows each player's best merge streak in that mode. Players with equal scores share a rank. Daily Challenge progress is saved in the current browser by date and signed-in username or guest profile.
 
-Open **Stats** to see the highest score, largest tile, and number of moves to the first recorded 2048. Each mode keeps its own records, and each Daily Challenge keeps stats for its date.
+Open **Stats** to see the highest score, best merge streak, largest tile, and number of moves to the first recorded 2048. Each mode keeps its own records, and each Daily Challenge keeps stats for its date.
 
 Open **Achievements** to see your badges. **First 2048** unlocks the first time you make a 2048 tile, **No Undo** unlocks when you reach 10,000 points before using Undo in that round, and **Puzzle Master** unlocks after you solve 10 different puzzles. A replay of the same puzzle keeps its completion recorded once. Guest badges are saved in the browser. Signed-in badges follow the account.
 
@@ -116,5 +118,5 @@ The Python server delivers the game at `/`, the guide at `/strategies`, and the 
 | `POST /api/auth/google/complete`, `POST /api/auth/google/cancel` | Finish or cancel a first-time Google signup. |
 | `GET /api/progress`, `POST /api/progress` | Read or update the signed-in player's game for the selected `mode` and `size`. Defaults to 4×4 Classic. Writes check the save revision. |
 | `GET /api/achievements`, `POST /api/achievements` | Read or add the signed-in player's badges and puzzle completions. |
-| `GET /api/leaderboard?page=1` | Read one page of ranked best scores. |
+| `GET /api/leaderboard?page=1` | Read one page of ranked best scores with each player's best merge streak. |
 | `GET /api/daily?date=YYYY-MM-DD` | Read a daily report and the available dates. Omit `date` for the current UTC day. |

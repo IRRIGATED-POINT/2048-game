@@ -68,6 +68,10 @@
           <dt data-i18n="game.best">Best</dt>
           <dd id="best">0</dd>
         </div>
+        <div class="score-card">
+          <dt data-i18n="game.streak">Streak</dt>
+          <dd id="streak">0</dd>
+        </div>
       </dl>
 
       <div class="game-actions">
@@ -165,6 +169,10 @@
                 <dd id="timed-best-score">0</dd>
               </div>
             </dl>
+            <dl class="round-streak-results" id="round-streak-results">
+              <dt data-i18n="game.roundBestStreak">Best streak this round</dt>
+              <dd id="round-best-streak">0</dd>
+            </dl>
             <div class="end-actions">
               <button class="button button-primary" id="continue-game" type="button" data-i18n="game.continue">Keep playing</button>
               <button class="button button-secondary" id="play-again" type="button">New game</button>
@@ -191,6 +199,7 @@
       <ol class="help-steps">
         <li data-i18n="help.slide">Use your movement keys or swipe to slide all the tiles in one direction. You can change your keys in Settings.</li>
         <li data-i18n="help.merge">When two tiles with the same number touch, they merge. Their new value is added to your score.</li>
+        <li data-i18n="help.streak">A move that merges tiles adds one to your streak. A move that slides tiles without merging resets it.</li>
         <li id="help-goal">Reach 2048 before you run out of moves. You can undo one move each round.</li>
       </ol>
       <button class="button button-primary" id="help-close" type="button" data-i18n="help.close">Got it</button>
@@ -274,6 +283,10 @@
           <dt data-i18n="stats.largestTile">Largest tile</dt>
           <dd id="stats-largest"></dd>
         </div>
+        <div>
+          <dt data-i18n="stats.bestStreak">Best merge streak</dt>
+          <dd id="stats-best-streak"></dd>
+        </div>
         <div id="stats-first-2048-row">
           <dt data-i18n="stats.first2048">Moves to first 2048</dt>
           <dd id="stats-first-2048"></dd>
@@ -341,7 +354,8 @@
             <tr>
               <th scope="col" data-i18n="leaderboard.rank">Rank</th>
               <th scope="col" data-i18n="leaderboard.player">Player</th>
-              <th scope="col" data-i18n="leaderboard.best">Best score</th>
+              <th scope="col" class="leaderboard-number" data-i18n="leaderboard.best">Best score</th>
+              <th scope="col" class="leaderboard-number" data-i18n="leaderboard.bestStreak">Best streak</th>
             </tr>
           </thead>
           <tbody id="leaderboard-players"></tbody>

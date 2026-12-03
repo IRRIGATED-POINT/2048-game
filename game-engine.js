@@ -163,8 +163,8 @@
 
   /**
    * Start a round with two tiles. Inject a function returning values in [0, 1)
-   * to reproduce the opening. The round carries score, completed moves, assist
-   * usage, goal acknowledgement, and at most one undo snapshot.
+   * to reproduce the opening. The round carries score, completed moves, merge
+   * streaks, assist usage, goal acknowledgement, and at most one undo snapshot.
    */
   function createGame(random = Math.random, mode = 'classic', size = DEFAULT_BOARD_SIZE) {
     const boardWidth = BOARD_SIZES.includes(size) ? size : DEFAULT_BOARD_SIZE;
@@ -186,6 +186,8 @@
       board,
       score: 0,
       moves: 0,
+      streak: 0,
+      bestStreak: 0,
       assistsUsed: 0,
       rewindUsed: false,
       previous: null,
@@ -306,12 +308,15 @@
 
     const { board, points, movements, mergedIndices } = result;
     const lastSpawn = puzzle ? null : spawnTile(board, random);
+    const outgoingStreak = state.streak ?? 0;
+    const streak = mergedIndices.length > 0 ? outgoingStreak + 1 : 0;
     // Keep just the last playable position. `slide` allocated a new board,
     // so this snapshot can safely retain the outgoing board by reference.
     const previous = state.rewindUsed ? null : {
       board: state.board,
       score: state.score,
       moves: state.moves,
+      streak: outgoingStreak,
       goalAcknowledged: state.goalAcknowledged,
     };
 
@@ -319,6 +324,8 @@
       board,
       score: state.score + points,
       moves: state.moves + 1,
+      streak,
+      bestStreak: Math.max(state.bestStreak ?? 0, streak),
       assistsUsed: (state.assistsUsed ?? 0) + (assisted ? 1 : 0),
       rewindUsed: state.rewindUsed,
       previous,
@@ -332,13 +339,15 @@
     return moveWithEffects(state, direction, random).state;
   }
 
-  // Undo restores position and score, while the assist count still records
-  // what the player has used during the round.
+  // Undo restores the position, score, and current streak. The best streak
+  // and the number of used assists remain records for the whole round.
   function rewind(state) {
     if (state.rewindUsed || !state.previous) return state;
 
     return {
       ...state.previous,
+      streak: state.previous.streak ?? 0,
+      bestStreak: state.bestStreak ?? 0,
       assistsUsed: state.assistsUsed ?? 0,
       rewindUsed: true,
       previous: null,
@@ -390,9 +399,11 @@
   }
 
   function isValidStats(stats) {
-    return Boolean(stats && isTile(stats.largestTile) && (stats.first2048Moves === null || (
-      stats.largestTile >= GOAL && isCount(stats.first2048Moves) && stats.first2048Moves > 0
-    )));
+    return Boolean(stats && isTile(stats.largestTile) &&
+      (stats.bestStreak === undefined || isCount(stats.bestStreak)) &&
+      (stats.first2048Moves === null || (
+        stats.largestTile >= GOAL && isCount(stats.first2048Moves) && stats.first2048Moves > 0
+      )));
   }
 
   // A legacy save can recover the exact count only when its undo snapshot shows the crossing.
@@ -401,18 +412,24 @@
     const previous = largestTileOn(round?.previous?.board);
     const reachedOnLastMove = current >= GOAL && previous < GOAL && Array.isArray(round?.previous?.board) &&
       isCount(round.previous.moves) && isCount(round.moves) && round.moves === round.previous.moves + 1;
-    return { largestTile: Math.max(current, previous), first2048Moves: reachedOnLastMove ? round.moves : null };
+    return {
+      largestTile: Math.max(current, previous),
+      first2048Moves: reachedOnLastMove ? round.moves : null,
+      bestStreak: isCount(round?.bestStreak) ? round.bestStreak : 0,
+    };
   }
 
   function mergeStats(...records) {
     let largestTile = 0;
     let first2048Moves = null;
+    let bestStreak = 0;
     for (const stats of records) {
       if (!isValidStats(stats)) continue;
       largestTile = Math.max(largestTile, stats.largestTile);
       first2048Moves ??= stats.first2048Moves;
+      bestStreak = Math.max(bestStreak, stats.bestStreak ?? 0);
     }
-    return { largestTile, first2048Moves };
+    return { largestTile, first2048Moves, bestStreak };
   }
 
   function updateStats(stats, round) {
@@ -421,6 +438,7 @@
     return {
       largestTile: Math.max(stats.largestTile, current),
       first2048Moves: stats.first2048Moves ?? (reached ? round.moves : null),
+      bestStreak: Math.max(stats.bestStreak ?? 0, round.bestStreak ?? 0),
     };
   }
 
@@ -433,6 +451,7 @@
       )) &&
       isCount(value.score) &&
       isCount(value.moves) &&
+      (value.streak === undefined || (isCount(value.streak) && value.streak <= value.moves)) &&
       typeof value.goalAcknowledged === 'boolean' &&
       (!value.goalAcknowledged || value.board.some(tile => tile >= GOAL))
     );
@@ -440,7 +459,7 @@
 
   /**
    * Check the shape and internal consistency of a saved round before resuming.
-   * Older saves can omit `assistsUsed`, which the engine treats as zero.
+   * Older saves can omit assist and streak records. They start from zero.
    */
   function isValidState(value, mode, size = boardSize(value?.board)) {
     if (!BOARD_SIZES.includes(size)) return false;
@@ -453,7 +472,7 @@
       return false;
     }
 
-    const { lastSpawn, previous } = value;
+    const { lastSpawn, previous, streak, bestStreak } = value;
     const validSpawn = lastSpawn === null || (
       isCount(lastSpawn) && (value.board[lastSpawn] === 2 || value.board[lastSpawn] === 4)
     );
@@ -464,7 +483,10 @@
       previous.score <= value.score
     );
 
-    return validSpawn && validPrevious;
+    if (!validSpawn || !validPrevious) return false;
+    if (streak === undefined && bestStreak === undefined) return true;
+    return isCount(streak) && isCount(bestStreak) && bestStreak >= Math.max(streak, previous?.streak ?? 0) &&
+      bestStreak <= value.moves + Number(value.rewindUsed);
   }
 
   function isValidPuzzleState(round, puzzle) {

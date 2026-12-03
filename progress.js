@@ -101,11 +101,15 @@
     }
 
     function saveInBrowser(key, progress) {
-        const savedBest = read(key)?.best;
-        if (Number.isSafeInteger(savedBest) && savedBest > progress.best) {
-            // Another tab may have set a higher best in this save since this one loaded.
-            progress = { ...progress, best: savedBest };
-            game.raiseBest(savedBest);
+        const saved = read(key);
+        if (saved) {
+            // A different tab can finish a better score or streak while this round is open.
+            const best = Number.isSafeInteger(saved.best) ? Math.max(saved.best, progress.best) : progress.best;
+            const stats = mergeProgressStats(progress, saved);
+            if (best > progress.best || hasNewStats(stats, progress.stats ?? statsFromBoard(progress))) {
+                progress = { ...progress, best, stats };
+                game.raiseBest(best, stats);
+            }
         }
         showStatus(write(key, progress) ? "Saved in this browser." : "This browser could not save your game.");
     }
@@ -162,6 +166,7 @@
 
     function hasNewStats(stats, saved) {
         return stats.largestTile > saved.largestTile ||
+            (stats.bestStreak ?? 0) > (saved.bestStreak ?? 0) ||
             (stats.first2048Moves !== null && saved.first2048Moves === null);
     }
 
@@ -182,6 +187,7 @@
             return left === right;
         }
         return left.score === right.score && left.moves === right.moves &&
+            (left.streak ?? 0) === (right.streak ?? 0) &&
             left.goalAcknowledged === right.goalAcknowledged &&
             left.board.length === right.board.length &&
             left.board.every((value, index) => value === right.board[index]);
@@ -192,6 +198,7 @@
         // fields too, and treat pre-assist saves as having used zero assists.
         return sameSnapshot(left, right) && sameSnapshot(left.previous, right.previous) &&
             left.rewindUsed === right.rewindUsed && left.lastSpawn === right.lastSpawn &&
+            (left.bestStreak ?? 0) === (right.bestStreak ?? 0) &&
             (left.assistsUsed ?? 0) === (right.assistsUsed ?? 0);
     }
 

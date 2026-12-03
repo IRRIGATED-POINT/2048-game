@@ -192,7 +192,13 @@ def game_snapshot(value, mode="classic", size=4):
         and (not acknowledged or max(board) >= GOAL_TILE)
     ):
         return None
-    return {"board": board, "score": score, "moves": moves, "goalAcknowledged": acknowledged}
+    snapshot = {"board": board, "score": score, "moves": moves, "goalAcknowledged": acknowledged}
+    if "streak" in value:
+        streak = value["streak"]
+        if not is_game_count(streak) or streak > moves:
+            return None
+        snapshot["streak"] = streak
+    return snapshot
 
 
 def game_stats(value):
@@ -204,16 +210,24 @@ def game_stats(value):
         first is not None and (not is_game_count(first) or first == 0 or largest < GOAL_TILE)
     ):
         return None
-    return {"largestTile": largest, "first2048Moves": first}
+    stats = {"largestTile": largest, "first2048Moves": first}
+    if "bestStreak" in value:
+        if not is_game_count(value["bestStreak"]):
+            return None
+        stats["bestStreak"] = value["bestStreak"]
+    return stats
 
 
 def merge_stats(saved, incoming):
     if saved is None:
         return incoming
-    return {
+    merged = {
         "largestTile": max(saved["largestTile"], incoming["largestTile"]),
         "first2048Moves": saved["first2048Moves"] or incoming["first2048Moves"],
     }
+    if "bestStreak" in saved or "bestStreak" in incoming:
+        merged["bestStreak"] = max(saved.get("bestStreak", 0), incoming.get("bestStreak", 0))
+    return merged
 
 
 def stats_for_round(round_state, saved=None):
@@ -228,10 +242,13 @@ def stats_for_round(round_state, saved=None):
         and round_state["moves"] == previous["moves"] + 1
         else None
     )
-    return merge_stats(saved, {
+    observed = {
         "largestTile": max(largest, previous_largest),
         "first2048Moves": first,
-    })
+    }
+    if "bestStreak" in round_state:
+        observed["bestStreak"] = round_state["bestStreak"]
+    return merge_stats(saved, observed)
 
 
 def encode_saved_round(progress):
@@ -276,6 +293,15 @@ def game_progress(value, mode="classic", size=4):
             or previous["score"] > snapshot["score"]
         ):
             return None
+    if "streak" in snapshot or "bestStreak" in round_state:
+        streak_best = round_state.get("bestStreak")
+        if (
+            "streak" not in snapshot or not is_game_count(streak_best)
+            or streak_best < max(snapshot["streak"], previous.get("streak", 0) if previous else 0)
+            or streak_best > snapshot["moves"] + int(rewind_used)
+        ):
+            return None
+        snapshot["bestStreak"] = streak_best
     progress = {
         "round": {
             **snapshot,
@@ -493,7 +519,9 @@ class AccountStore:
             rows = db.execute(
                 """
                 SELECT RANK() OVER (ORDER BY account_progress.best DESC),
-                       users.username, account_progress.best
+                       users.username, account_progress.best,
+                       MAX(COALESCE(json_extract(round_json, '$.stats.bestStreak'), 0),
+                           COALESCE(json_extract(round_json, '$.bestStreak'), 0))
                 FROM account_progress JOIN users ON account_progress.user_id = users.id
                 ORDER BY account_progress.best DESC, users.username_key
                 LIMIT ? OFFSET ?
@@ -502,8 +530,8 @@ class AccountStore:
             ).fetchall()
         return {
             "players": [
-                {"rank": rank, "username": username, "best": best}
-                for rank, username, best in rows[:LEADERBOARD_PAGE_SIZE]
+                {"rank": rank, "username": username, "best": best, "bestStreak": streak_best}
+                for rank, username, best, streak_best in rows[:LEADERBOARD_PAGE_SIZE]
             ],
             "page": page,
             "hasMore": len(rows) > LEADERBOARD_PAGE_SIZE,

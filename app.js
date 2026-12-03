@@ -42,12 +42,14 @@
     const board = document.getElementById("board");
     const score = document.getElementById("score");
     const bestScore = document.getElementById("best");
+    const streakScore = document.getElementById("streak");
     const gameTarget = document.getElementById("game-target");
     const statsButton = document.getElementById("stats-button");
     const statsDialog = document.getElementById("stats-dialog");
     const statsClose = document.getElementById("stats-close");
     const statsContext = document.getElementById("stats-context");
     const statsBest = document.getElementById("stats-best");
+    const statsBestStreak = document.getElementById("stats-best-streak");
     const statsLargest = document.getElementById("stats-largest");
     const statsFirst2048 = document.getElementById("stats-first-2048");
     const statsFirst2048Row = document.getElementById("stats-first-2048-row");
@@ -94,6 +96,7 @@
     const endState = document.getElementById("end-state");
     const endTitle = document.getElementById("end-title");
     const endMessage = document.getElementById("end-message");
+    const roundBestStreak = document.getElementById("round-best-streak");
     const continueButton = document.getElementById("continue-game");
     const playAgain = document.getElementById("play-again");
     const announcement = document.getElementById("announcement");
@@ -347,6 +350,7 @@
     let loadingProgress = true;
     let recommendation = null;
     let displayedScore = state.score;
+    let displayedStreak = state.streak ?? 0;
     let lastAnnouncement = null;
     let timedTick = null;
 
@@ -467,6 +471,7 @@
     function renderScores() {
         score.textContent = formatNumber(displayedScore);
         bestScore.textContent = formatNumber(best);
+        streakScore.textContent = formatNumber(displayedStreak);
     }
 
     function renderStats() {
@@ -475,7 +480,7 @@
         statsFirst2048Row.hidden = Boolean(puzzle && puzzle.target < 2048);
         if (loadingProgress) {
             statsContext.textContent = t("stats.loading", {}, "Loading stats…");
-            statsBest.textContent = statsLargest.textContent = statsFirst2048.textContent = "—";
+            statsBest.textContent = statsBestStreak.textContent = statsLargest.textContent = statsFirst2048.textContent = "—";
             statsFirst2048.dataset.empty = "true";
             return;
         }
@@ -487,6 +492,7 @@
         statsContext.textContent = dailyChallenge || puzzle || boardSize() === 4 ? context
             : t("stats.boardSize", { mode: context, size: formatNumber(boardSize()) }, "{mode} · {size}×{size}");
         statsBest.textContent = formatNumber(best);
+        statsBestStreak.textContent = formatNumber(stats.bestStreak ?? 0);
         statsLargest.textContent = formatNumber(stats.largestTile);
         statsFirst2048.dataset.empty = String(stats.first2048Moves === null);
         statsFirst2048.textContent = stats.first2048Moves !== null
@@ -497,6 +503,7 @@
     }
 
     function renderEndLabels(status, canUndo) {
+        roundBestStreak.textContent = formatNumber(state.bestStreak ?? 0);
         if (timer !== null) {
             endTitle.textContent = engine.remainingTimedMs(timer) === 0
                 ? t("timed.timeUp", {}, "Time’s up") : t("No moves left");
@@ -542,6 +549,7 @@
         });
 
         displayedScore = state.score;
+        displayedStreak = state.streak ?? 0;
         renderScores();
         renderStats();
         const canUndo = canUndoRound();
@@ -583,7 +591,7 @@
     // Capture the values with the announcement so a language change can translate
     // the same event even if the currently displayed board has moved on.
     function announce(message) {
-        lastAnnouncement = { message, score: state.score, moves: state.moves };
+        lastAnnouncement = { message, score: state.score, moves: state.moves, streak: state.streak ?? 0 };
         renderAnnouncement();
     }
 
@@ -592,6 +600,7 @@
             announcement.textContent = t(lastAnnouncement.message, {
                 score: formatNumber(lastAnnouncement.score),
                 moves: formatNumber(lastAnnouncement.moves),
+                streak: formatNumber(lastAnnouncement.streak),
             });
         }
     }
@@ -611,7 +620,7 @@
             focusEnd: !document.hidden && !isDialogOpen(),
         });
         if (roundStatus() === "playing") {
-            announce("Move {moves}. Score {score}.");
+            announce("Move {moves}. Score {score}. Merge streak {streak}.");
         }
     }
 

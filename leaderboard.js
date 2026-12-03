@@ -58,7 +58,8 @@
     function validPlayer(player) {
         return player && Number.isSafeInteger(player.rank) && player.rank > 0 &&
             typeof player.username === "string" && player.username.length > 0 &&
-            Number.isSafeInteger(player.best) && player.best >= 0;
+            Number.isSafeInteger(player.best) && player.best >= 0 &&
+            (player.bestStreak === undefined || (Number.isSafeInteger(player.bestStreak) && player.bestStreak >= 0));
     }
 
     function playerRow(player) {
@@ -69,9 +70,13 @@
         username.scope = "row";
         row.append(username);
         const best = row.insertCell();
+        const bestStreak = row.insertCell();
+        best.className = "leaderboard-number leaderboard-score";
+        bestStreak.className = "leaderboard-number";
         rank.textContent = formatNumber(player.rank);
         username.textContent = player.username;
         best.textContent = formatNumber(player.best);
+        bestStreak.textContent = formatNumber(player.bestStreak ?? 0);
         return row;
     }
 
